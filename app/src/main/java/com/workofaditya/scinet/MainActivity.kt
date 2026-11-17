@@ -149,7 +149,6 @@ private fun MeshGraphScreen() {
     var transfers by remember { mutableStateOf(emptyList<TransferUiItem>()) }
     var messagePulses by remember { mutableStateOf(emptyList<MessagePulse>()) }
     var meshTransferActivities by remember { mutableStateOf(emptyList<MeshTransferActivity>()) }
-    var incomingMessage by remember { mutableStateOf<IncomingTextMessage?>(null) }
     var pendingFilePeer by remember { mutableStateOf<PeerTarget?>(null) }
     var messageTarget by remember { mutableStateOf<PeerTarget?>(null) }
     var messageDraft by remember { mutableStateOf("") }
@@ -160,10 +159,13 @@ private fun MeshGraphScreen() {
     var pendingFolderPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     val coroutineScope = rememberCoroutineScope()
 
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uris.forEach { uri ->
             runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
             }
             if (pendingFileBroadcast) {
                 FileTransferManager.beginOutgoingToAll(context, uri)
@@ -206,7 +208,7 @@ private fun MeshGraphScreen() {
                             peerName = target.name,
                             uri = archiveUri,
                             asChatMessage = true,
-                            messageKind = "file"
+                            messageKind = "folder"
                         )
                     }
                     if (!sent) throw IllegalStateException("The folder could not be sent")
@@ -221,9 +223,6 @@ private fun MeshGraphScreen() {
         while (true) {
             topology = PeerNetworkState.topology()
             transfers = FileTransferManager.items()
-            if (incomingMessage == null) {
-                incomingMessage = FileTransferManager.pendingMessages().firstOrNull()
-            }
             delay(300)
         }
     }
@@ -251,7 +250,7 @@ private fun MeshGraphScreen() {
             }
     }
     val selfId = topology.optString("selfId")
-    val visibleTransfers = transfers.filter { it.status != "offered" }.takeLast(3)
+    val visibleTransfers = transfers.filter { !it.isChatMessage && it.status != "offered" }.takeLast(3)
     val offeredFile = transfers.firstOrNull {
         it.direction == "incoming" && it.status == "offered" &&
             (!it.isChatMessage || it.peerId != activeConversation?.id)
@@ -442,36 +441,7 @@ private fun MeshGraphScreen() {
         )
     }
 
-    if (incomingMessage != null) {
-        val message = incomingMessage!!
-        AlertDialog(
-            onDismissRequest = {
-                FileTransferManager.dismissMessage(message.id)
-                incomingMessage = null
-            },
-            title = { Text("Message · " + message.peerName) },
-            text = { Text(message.text) },
-            confirmButton = {
-                TextButton(onClick = {
-                    context.getSystemService(ClipboardManager::class.java)
-                        .setPrimaryClip(ClipData.newPlainText("SciNET message", message.text))
-                    FileTransferManager.dismissMessage(message.id)
-                    incomingMessage = null
-                }) {
-                    Text("Copy")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    FileTransferManager.dismissMessage(message.id)
-                    incomingMessage = null
-                }) { Text("Close") }
-            },
-            containerColor = Color(0xFF121923),
-            titleContentColor = LocalNodeColor,
-            textContentColor = LabelColor
-        )
-    } else if (offeredFile != null) {
+    if (offeredFile != null) {
         AlertDialog(
             onDismissRequest = { FileTransferManager.declineIncoming(context, offeredFile.id) },
             title = { Text("Incoming file") },
