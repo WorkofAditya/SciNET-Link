@@ -64,7 +64,7 @@ internal object FolderArchive {
 
     private fun safeName(value: String): String =
         value.substringAfterLast('/').substringAfterLast('\\')
-            .replace(Regex("[\\\\u0000-\\\\u001F]"), "_")
+            .replace(Regex("[\\u0000-\\u001F]"), "_")
             .trim()
             .take(120)
             .ifBlank { "Folder" }
