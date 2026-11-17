@@ -66,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -215,8 +216,30 @@ internal fun ConversationScreen(
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val isDemoPeer = peer.id.startsWith("demo-device-")
 
     fun sendAttachment(uri: Uri, kind: String) {
+        if (isDemoPeer) {
+            ChatStore.addAttachment(
+                context = context,
+                transferId = "demo-${System.currentTimeMillis()}",
+                peerId = peer.id,
+                peerName = peer.name,
+                outgoing = true,
+                kind = kind,
+                fileName = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: when (kind) {
+                    "voice" -> "Voice message.m4a"
+                    "folder" -> "Shared folder.zip"
+                    else -> "Attachment"
+                },
+                uri = uri.toString(),
+                status = "completed"
+            )
+            messages = ChatStore.messages(context, peer.id)
+            Toast.makeText(context, "Added to demo conversation", Toast.LENGTH_SHORT).show()
+            return
+        }
         val started = FileTransferManager.beginOutgoing(
             context = context,
             peerId = peer.id,
@@ -424,7 +447,24 @@ internal fun ConversationScreen(
             if (draft.isNotBlank() && !isRecording) {
                 IconButton(onClick = {
                     val message = draft.trim()
-                    if (FileTransferManager.sendChatText(context, peer.id, peer.name, message)) {
+                    if (isDemoPeer) {
+                        val now = System.currentTimeMillis()
+                        ChatStore.addText(context, "demo-out-$now", peer.id, peer.name, true, message, now)
+                        draft = ""
+                        messages = ChatStore.messages(context, peer.id)
+                        coroutineScope.launch {
+                            delay(650)
+                            ChatStore.addText(
+                                context,
+                                "demo-in-${System.currentTimeMillis()}",
+                                peer.id,
+                                peer.name,
+                                false,
+                                "Test device received your message.",
+                            )
+                            messages = ChatStore.messages(context, peer.id)
+                        }
+                    } else if (FileTransferManager.sendChatText(context, peer.id, peer.name, message)) {
                         draft = ""
                     } else {
                         Toast.makeText(context, "Message could not be sent", Toast.LENGTH_SHORT).show()
