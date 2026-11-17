@@ -115,8 +115,7 @@ internal object FileTransferManager {
         val now = System.currentTimeMillis()
         records.entries.removeIf { entry ->
             val record = entry.value
-            !record.isChatMessage &&
-                record.status == "completed" &&
+            record.status == "completed" &&
                 record.completedAt > 0L &&
                 now - record.completedAt >= 3_000L
         }
