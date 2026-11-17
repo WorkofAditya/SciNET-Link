@@ -20,7 +20,7 @@ internal object FolderArchive {
         val directory = File(context.filesDir, "folder-shares").apply { mkdirs() }
         val archive = File(
             directory,
-            "\${safeName(root.name ?: "Folder")}-\${System.currentTimeMillis()}.zip"
+            "${safeName(root.name ?: "Folder")}-${System.currentTimeMillis()}.zip"
         )
         ZipOutputStream(archive.outputStream().buffered()).use { zip ->
             val rootName = safeName(root.name ?: "Folder")
