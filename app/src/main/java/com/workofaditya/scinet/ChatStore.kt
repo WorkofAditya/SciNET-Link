@@ -127,7 +127,7 @@ internal object ChatStore {
             put("peer_id", peerId)
             put("peer_name", peerName)
             put("outgoing", if (outgoing) 1 else 0)
-            put("kind", if (kind == "voice") "voice" else "file")
+            put("kind", when (kind) { "voice" -> "voice"; "folder" -> "folder"; else -> "file" })
             put("text", "")
             put("attachment_name", fileName)
             if (uri == null) putNull("attachment_uri") else put("attachment_uri", uri)
