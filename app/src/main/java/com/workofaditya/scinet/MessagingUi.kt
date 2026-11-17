@@ -137,9 +137,9 @@ internal fun DeviceActionSheet(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Icon(Icons.Default.Wifi, null, tint = qualityColor, modifier = Modifier.size(16.dp))
-                    Text(peer.linkQuality, color = qualityColor, style = MaterialTheme.typography.labelMedium)
-                    if (peer.latencyMs >= 0L) {
-                        Text("· ${peer.latencyMs} ms", color = MessengerMuted, style = MaterialTheme.typography.labelSmall)
+                    Text(livePeer.linkQuality, color = qualityColor, style = MaterialTheme.typography.labelMedium)
+                    if (livePeer.latencyMs >= 0L) {
+                        Text("· ${livePeer.latencyMs} ms", color = MessengerMuted, style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 Text(
@@ -311,12 +311,16 @@ internal fun ConversationScreen(
     }
 
     val latestRecorder = rememberUpdatedState(recorder)
+    val latestRecordingFile = rememberUpdatedState(recordingFile)
     DisposableEffect(Unit) {
         onDispose {
             latestRecorder.value?.let { active ->
                 runCatching { active.stop() }
                 runCatching { active.release() }
             }
+            // Leaving the composer cancels an unfinished recording rather than
+            // leaving a silent, incomplete file in app-private storage.
+            if (isRecording) latestRecordingFile.value?.delete()
         }
     }
 
@@ -474,7 +478,7 @@ private fun ConversationMessageBubble(
         ) {
             when (message.kind) {
                 "voice" -> VoiceMessageContent(message, onAccept, onDecline, onOpen)
-                "file" -> FileMessageContent(message, onAccept, onDecline, onOpen)
+                "file", "folder" -> FileMessageContent(message, onAccept, onDecline, onOpen)
                 else -> Text(
                     message.text,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
