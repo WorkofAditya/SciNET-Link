@@ -295,28 +295,6 @@ private fun MeshGraphScreen() {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Surface(
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp),
-            color = Color(0xE016202B),
-            shape = RoundedCornerShape(18.dp),
-            onClick = {
-                val next = fakeDevices.size + 1
-                fakeDevices = fakeDevices + PeerConnectionInfo(
-                    id = "demo-device-$next",
-                    name = "Test Device $next",
-                    ipAddress = "192.0.2.${next.coerceAtMost(254)}",
-                    latencyMs = listOf(38L, 142L, 420L)[(next - 1) % 3]
-                )
-            }
-        ) {
-            Text(
-                "+ Add test device",
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                color = PeerNodeColor,
-                style = MaterialTheme.typography.labelLarge
-            )
-        }
-
         MeshGraph(
             nodes = nodes,
             links = links,
@@ -352,6 +330,28 @@ private fun MeshGraphScreen() {
                     }
             }
         )
+
+        Surface(
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp),
+            color = Color(0xE016202B),
+            shape = RoundedCornerShape(18.dp),
+            onClick = {
+                val next = fakeDevices.size + 1
+                fakeDevices = fakeDevices + PeerConnectionInfo(
+                    id = "demo-device-$next",
+                    name = "Test Device $next",
+                    ipAddress = "192.0.2.${next.coerceAtMost(254)}",
+                    latencyMs = listOf(38L, 142L, 420L)[(next - 1) % 3]
+                )
+            }
+        ) {
+            Text(
+                "+ Add test device",
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                color = PeerNodeColor,
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
 
         if (visibleTransfers.isNotEmpty()) {
             Column(
