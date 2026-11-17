@@ -157,6 +157,7 @@ private fun MeshGraphScreen() {
     var selectedPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var activeConversation by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var pendingFolderPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
+    var fakeDevices by remember { mutableStateOf(emptyList<PeerConnectionInfo>()) }
     val coroutineScope = rememberCoroutineScope()
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -235,12 +236,21 @@ private fun MeshGraphScreen() {
         }
     }
 
-    val nodes = remember(topology) {
+    val nodes = remember(topology, fakeDevices) {
         val array = topology.optJSONArray("nodes")
-        if (array == null) emptyList() else
+        val liveNodes = if (array == null) emptyList() else
             (0 until array.length()).mapNotNull { index ->
                 array.optJSONObject(index)?.let { JSONObject(it.toString()) }
             }
+        liveNodes + fakeDevices.map { fake ->
+            JSONObject()
+                .put("id", fake.id)
+                .put("name", fake.name)
+                .put("platform", "android")
+                .put("connected", true)
+                .put("self", false)
+                .put("demo", true)
+        }
     }
     val links = remember(topology) {
         val array = topology.optJSONArray("links")
@@ -257,6 +267,28 @@ private fun MeshGraphScreen() {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        Surface(
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp),
+            color = Color(0xE016202B),
+            shape = RoundedCornerShape(18.dp),
+            onClick = {
+                val next = fakeDevices.size + 1
+                fakeDevices = fakeDevices + PeerConnectionInfo(
+                    id = "demo-device-$next",
+                    name = "Test Device $next",
+                    ipAddress = "192.0.2.${next.coerceAtMost(254)}",
+                    latencyMs = listOf(38L, 142L, 420L)[(next - 1) % 3]
+                )
+            }
+        ) {
+            Text(
+                "+ Add test device",
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                color = PeerNodeColor,
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
+
         MeshGraph(
             nodes = nodes,
             links = links,
@@ -269,14 +301,16 @@ private fun MeshGraphScreen() {
                     pendingFileBroadcast = true
                     filePicker.launch(arrayOf("*/*"))
                 } else {
-                    selectedPeer = PeerNetworkState.connectionInfo(peer.id)
+                    selectedPeer = fakeDevices.firstOrNull { it.id == peer.id }
+                        ?: PeerNetworkState.connectionInfo(peer.id)
                     if (selectedPeer == null) {
                         Toast.makeText(context, "Device is no longer connected", Toast.LENGTH_SHORT).show()
                     }
                 }
             },
             onPeerLongPress = { peer ->
-                activeConversation = PeerNetworkState.connectionInfo(peer.id)
+                activeConversation = fakeDevices.firstOrNull { it.id == peer.id }
+                    ?: PeerNetworkState.connectionInfo(peer.id)
             },
             onSelfLongPress = {
                 messageTarget = PeerTarget(selfId, "All connected devices", isSelf = true)
