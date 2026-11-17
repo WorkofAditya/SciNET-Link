@@ -172,14 +172,28 @@ private fun MeshGraphScreen() {
                 FileTransferManager.beginOutgoingToAll(context, uri)
             } else {
                 pendingFilePeer?.let { target ->
-                    FileTransferManager.beginOutgoing(
-                        context = context,
-                        peerId = target.id,
-                        peerName = target.name,
-                        uri = uri,
-                        asChatMessage = true,
-                        messageKind = "file"
-                    )
+                    if (target.id.startsWith("demo-device-")) {
+                        ChatStore.addAttachment(
+                            context = context,
+                            transferId = "demo-file-${System.currentTimeMillis()}",
+                            peerId = target.id,
+                            peerName = target.name,
+                            outgoing = true,
+                            kind = "file",
+                            fileName = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "Test attachment",
+                            uri = uri.toString(),
+                            status = "completed"
+                        )
+                    } else {
+                        FileTransferManager.beginOutgoing(
+                            context = context,
+                            peerId = target.id,
+                            peerName = target.name,
+                            uri = uri,
+                            asChatMessage = true,
+                            messageKind = "file"
+                        )
+                    }
                 }
             }
         }
@@ -202,17 +216,31 @@ private fun MeshGraphScreen() {
                     val archiveUri = withContext(Dispatchers.IO) {
                         FolderArchive.create(context, treeUri)
                     }
-                    val sent = withContext(Dispatchers.IO) {
-                        FileTransferManager.beginOutgoing(
+                    if (target.id.startsWith("demo-device-")) {
+                        ChatStore.addAttachment(
                             context = context,
+                            transferId = "demo-folder-${System.currentTimeMillis()}",
                             peerId = target.id,
                             peerName = target.name,
-                            uri = archiveUri,
-                            asChatMessage = true,
-                            messageKind = "folder"
+                            outgoing = true,
+                            kind = "folder",
+                            fileName = "Shared folder.zip",
+                            uri = archiveUri.toString(),
+                            status = "completed"
                         )
+                    } else {
+                        val sent = withContext(Dispatchers.IO) {
+                            FileTransferManager.beginOutgoing(
+                                context = context,
+                                peerId = target.id,
+                                peerName = target.name,
+                                uri = archiveUri,
+                                asChatMessage = true,
+                                messageKind = "folder"
+                            )
+                        }
+                        if (!sent) throw IllegalStateException("The folder could not be sent")
                     }
-                    if (!sent) throw IllegalStateException("The folder could not be sent")
                 }.onFailure {
                     Toast.makeText(context, "Folder sharing failed: ${it.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
                 }
