@@ -98,7 +98,16 @@ internal fun DeviceActionSheet(
     onOpenMessages: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val qualityColor = when (peer.linkQuality) {
+    var livePeer by remember(peer.id) { mutableStateOf(peer) }
+
+    LaunchedEffect(peer.id) {
+        while (true) {
+            PeerNetworkState.connectionInfo(peer.id)?.let { livePeer = it }
+            delay(750)
+        }
+    }
+
+    val qualityColor = when (livePeer.linkQuality) {
         "Good" -> MessengerAccent
         "Fair" -> Color(0xFFE7C77A)
         "Poor" -> Color(0xFFE28B83)
@@ -118,7 +127,7 @@ internal fun DeviceActionSheet(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    peer.name,
+                    livePeer.name,
                     color = MessengerText,
                     fontSize = 21.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -133,7 +142,7 @@ internal fun DeviceActionSheet(
                     }
                 }
                 Text(
-                    peer.ipAddress.ifBlank { "IP address unavailable" },
+                    livePeer.ipAddress.ifBlank { "IP address unavailable" },
                     color = MessengerMuted,
                     style = MaterialTheme.typography.bodySmall
                 )
