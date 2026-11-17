@@ -51,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +70,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.cos
@@ -151,6 +155,10 @@ private fun MeshGraphScreen() {
     var messageDraft by remember { mutableStateOf("") }
     var pendingFileBroadcast by remember { mutableStateOf(false) }
     var apkShareSession by remember { mutableStateOf<ApkShareSession?>(null) }
+    var selectedPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
+    var activeConversation by remember { mutableStateOf<PeerConnectionInfo?>(null) }
+    var pendingFolderPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
+    val coroutineScope = rememberCoroutineScope()
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -161,12 +169,52 @@ private fun MeshGraphScreen() {
                 FileTransferManager.beginOutgoingToAll(context, uri)
             } else {
                 pendingFilePeer?.let { target ->
-                    FileTransferManager.beginOutgoing(context, target.id, target.name, uri)
+                    FileTransferManager.beginOutgoing(
+                        context = context,
+                        peerId = target.id,
+                        peerName = target.name,
+                        uri = uri,
+                        asChatMessage = true,
+                        messageKind = "file"
+                    )
                 }
             }
         }
         pendingFilePeer = null
         pendingFileBroadcast = false
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        val target = pendingFolderPeer
+        pendingFolderPeer = null
+        if (treeUri != null && target != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            coroutineScope.launch {
+                runCatching {
+                    val archiveUri = withContext(Dispatchers.IO) {
+                        FolderArchive.create(context, treeUri)
+                    }
+                    val sent = withContext(Dispatchers.IO) {
+                        FileTransferManager.beginOutgoing(
+                            context = context,
+                            peerId = target.id,
+                            peerName = target.name,
+                            uri = archiveUri,
+                            asChatMessage = true,
+                            messageKind = "file"
+                        )
+                    }
+                    if (!sent) throw IllegalStateException("The folder could not be sent")
+                }.onFailure {
+                    Toast.makeText(context, "Folder sharing failed: ${it.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -204,7 +252,10 @@ private fun MeshGraphScreen() {
     }
     val selfId = topology.optString("selfId")
     val visibleTransfers = transfers.filter { it.status != "offered" }.takeLast(3)
-    val offeredFile = transfers.firstOrNull { it.direction == "incoming" && it.status == "offered" }
+    val offeredFile = transfers.firstOrNull {
+        it.direction == "incoming" && it.status == "offered" &&
+            (!it.isChatMessage || it.peerId != activeConversation?.id)
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         MeshGraph(
@@ -215,13 +266,18 @@ private fun MeshGraphScreen() {
             meshTransferActivities = meshTransferActivities,
             messagePulses = messagePulses,
             onPeerTap = { peer ->
-                pendingFilePeer = peer.takeUnless { it.isSelf }
-                pendingFileBroadcast = peer.isSelf
-                filePicker.launch(arrayOf("*/*"))
+                if (peer.isSelf) {
+                    pendingFileBroadcast = true
+                    filePicker.launch(arrayOf("*/*"))
+                } else {
+                    selectedPeer = PeerNetworkState.connectionInfo(peer.id)
+                    if (selectedPeer == null) {
+                        Toast.makeText(context, "Device is no longer connected", Toast.LENGTH_SHORT).show()
+                    }
+                }
             },
             onPeerLongPress = { peer ->
-                messageTarget = peer
-                messageDraft = ""
+                activeConversation = PeerNetworkState.connectionInfo(peer.id)
             },
             onSelfLongPress = {
                 messageTarget = PeerTarget(selfId, "All connected devices", isSelf = true)
@@ -312,6 +368,36 @@ private fun MeshGraphScreen() {
         )
     }
 
+    if (activeConversation != null) {
+        ConversationScreen(
+            peer = activeConversation!!,
+            onBack = { activeConversation = null }
+        )
+    }
+
+    if (selectedPeer != null) {
+        val peer = selectedPeer!!
+        DeviceActionSheet(
+            peer = peer,
+            onDismiss = { selectedPeer = null },
+            onSendFiles = {
+                selectedPeer = null
+                pendingFilePeer = PeerTarget(peer.id, peer.name)
+                pendingFileBroadcast = false
+                filePicker.launch(arrayOf("*/*"))
+            },
+            onSendFolder = {
+                pendingFolderPeer = peer
+                selectedPeer = null
+                folderPicker.launch(null)
+            },
+            onOpenMessages = {
+                activeConversation = peer
+                selectedPeer = null
+            }
+        )
+    }
+
     if (messageTarget != null) {
         val target = messageTarget!!
         AlertDialog(
@@ -387,7 +473,7 @@ private fun MeshGraphScreen() {
         )
     } else if (offeredFile != null) {
         AlertDialog(
-            onDismissRequest = { FileTransferManager.declineIncoming(offeredFile.id) },
+            onDismissRequest = { FileTransferManager.declineIncoming(context, offeredFile.id) },
             title = { Text("Incoming file") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
