@@ -364,7 +364,7 @@ internal fun ConversationScreen(
                     ConversationMessageBubble(
                         message = message,
                         onAccept = { message.transferId?.let { FileTransferManager.acceptIncoming(context, it) } },
-                        onDecline = { message.transferId?.let { FileTransferManager.declineIncoming(it) } },
+                        onDecline = { message.transferId?.let { FileTransferManager.declineIncoming(context, it) } },
                         onOpen = { message.attachmentUri?.let { openChatAttachment(context, it, message.kind) } }
                     )
                 }
@@ -405,7 +405,7 @@ internal fun ConversationScreen(
             if (draft.isNotBlank() && !isRecording) {
                 IconButton(onClick = {
                     val message = draft.trim()
-                    if (FileTransferManager.sendText(context, peer.id, peer.name, message)) {
+                    if (FileTransferManager.sendChatText(context, peer.id, peer.name, message)) {
                         draft = ""
                     } else {
                         Toast.makeText(context, "Message could not be sent", Toast.LENGTH_SHORT).show()
