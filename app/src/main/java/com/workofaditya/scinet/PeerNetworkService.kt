@@ -135,6 +135,17 @@ internal object PeerNetworkState {
     fun sendPeerMessage(peerId: String, message: String): Boolean =
         messageSenders[peerId]?.invoke(message) ?: false
 
+    fun connectionInfo(peerId: String): PeerConnectionInfo? {
+        val peer = peers[peerId] ?: return null
+        if (!peer.optBoolean("connected")) return null
+        return PeerConnectionInfo(
+            id = peerId,
+            name = peer.optString("name").ifBlank { "SciNET device" },
+            ipAddress = peer.optString("host"),
+            latencyMs = peer.optLong("latencyMs", -1L)
+        )
+    }
+
     private fun linkKey(a: String, b: String): String = listOf(a, b).sorted().joinToString("|")
 
     fun mergeTopology(topology: JSONObject?) {
@@ -486,6 +497,7 @@ class PeerNetworkService : Service() {
                             .put("port", PEER_PORT)
                             .put("connected", true)
                             .put("lastSeen", System.currentTimeMillis())
+                            .put("latencyMs", -1L)
                         PeerNetworkState.peers[remoteId] = peerRecord
                         PeerNetworkState.knownPeers[remoteId] =
                             JSONObject(peerRecord.toString()).put("updatedAt", System.currentTimeMillis())
@@ -509,6 +521,22 @@ class PeerNetworkService : Service() {
                             )
                         )
 
+                        val heartbeatJob = scope.launch {
+                            while (isActive) {
+                                delay(5.seconds)
+                                val sentAt = System.currentTimeMillis()
+                                outgoing.send(
+                                    Frame.Text(
+                                        JSONObject()
+                                            .put("type", "heartbeat")
+                                            .put("deviceId", deviceId)
+                                            .put("sentAt", sentAt)
+                                            .toString()
+                                    )
+                                )
+                            }
+                        }
+
                         try {
                             for (frame in incoming) {
                                 if (frame !is Frame.Text) continue
@@ -520,9 +548,10 @@ class PeerNetworkService : Service() {
                                     FileTransferManager.handleSignal(applicationContext, remoteId, message)
                                 }
                                 if (message.optString("type") == "heartbeat") {
-                                    peerRecord.put("lastSeen", System.currentTimeMillis())
+                                    val now = System.currentTimeMillis()
+                                    peerRecord.put("lastSeen", now)
                                     PeerNetworkState.knownPeers[remoteId]
-                                        ?.put("updatedAt", System.currentTimeMillis())
+                                        ?.put("updatedAt", now)
                                     outgoing.send(
                                         Frame.Text(
                                             JSONObject()
@@ -534,8 +563,18 @@ class PeerNetworkService : Service() {
                                         )
                                     )
                                 }
+                            } else if (message.optString("type") == "heartbeat_ack") {
+                                val sentAt = message.optLong("sentAt", 0L)
+                                if (sentAt > 0L) {
+                                    val latency = (System.currentTimeMillis() - sentAt).coerceAtLeast(0L)
+                                    peerRecord.put("latencyMs", latency)
+                                    PeerNetworkState.knownPeers[remoteId]
+                                        ?.put("latencyMs", latency)
+                                        ?.put("updatedAt", System.currentTimeMillis())
+                                }
                             }
                         } finally {
+                            heartbeatJob.cancel()
                             PeerNetworkState.unregisterMessageSender(remoteId)
                             PeerNetworkState.peers.remove(remoteId, peerRecord)
                             PeerNetworkState.knownPeers[remoteId]
@@ -965,6 +1004,7 @@ class PeerNetworkService : Service() {
                                     .put("port", currentPeer.port)
                                     .put("connected", true)
                                     .put("lastSeen", System.currentTimeMillis())
+                                    .put("latencyMs", -1L)
                                 PeerNetworkState.peers[peer.id] = record
                                 PeerNetworkState.knownPeers[peer.id] =
                                     JSONObject(record.toString()).put("updatedAt", System.currentTimeMillis())
@@ -981,8 +1021,16 @@ class PeerNetworkService : Service() {
                                     .toString()
                             )
                             "heartbeat_ack" -> {
-                                PeerNetworkState.peers[peer.id]?.put("lastSeen", System.currentTimeMillis())
-                                PeerNetworkState.knownPeers[peer.id]?.put("updatedAt", System.currentTimeMillis())
+                                val now = System.currentTimeMillis()
+                                val sentAt = message.optLong("sentAt", 0L)
+                                val peerRecord = PeerNetworkState.peers[peer.id]
+                                peerRecord?.put("lastSeen", now)
+                                if (sentAt > 0L) {
+                                    val latency = (now - sentAt).coerceAtLeast(0L)
+                                    peerRecord?.put("latencyMs", latency)
+                                    PeerNetworkState.knownPeers[peer.id]?.put("latencyMs", latency)
+                                }
+                                PeerNetworkState.knownPeers[peer.id]?.put("updatedAt", now)
                             }
                         }
                     }
