@@ -220,8 +220,8 @@ internal fun ConversationScreen(
         }
     }
 
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uris.forEach { uri ->
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
@@ -498,7 +498,12 @@ private fun FileMessageContent(
 ) {
     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Default.InsertDriveFile, null, tint = MessengerAccent, modifier = Modifier.size(24.dp))
+            Icon(
+                if (message.kind == "folder") Icons.Default.FolderOpen else Icons.Default.InsertDriveFile,
+                null,
+                tint = MessengerAccent,
+                modifier = Modifier.size(24.dp)
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     message.attachmentName,
@@ -507,7 +512,11 @@ private fun FileMessageContent(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text("File attachment", color = MessengerMuted, style = MaterialTheme.typography.labelSmall)
+                Text(
+                    if (message.kind == "folder") "Folder archive" else "File attachment",
+                    color = MessengerMuted,
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
         }
         AttachmentActions(message, onAccept, onDecline, onOpen)
@@ -650,7 +659,7 @@ private fun VoicePlayback(uri: String) {
 }
 
 private fun openChatAttachment(context: Context, uri: String, kind: String) {
-    val mime = if (kind == "voice") "audio/mp4" else "*/*"
+    val mime = when (kind) { "voice" -> "audio/mp4"; "folder" -> "application/zip"; else -> "*/*" }
     val intent = Intent(Intent.ACTION_VIEW)
         .setDataAndType(Uri.parse(uri), mime)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
