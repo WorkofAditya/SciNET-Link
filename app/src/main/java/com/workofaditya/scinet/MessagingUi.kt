@@ -312,6 +312,7 @@ internal fun ConversationScreen(
 
     val latestRecorder = rememberUpdatedState(recorder)
     val latestRecordingFile = rememberUpdatedState(recordingFile)
+    val latestIsRecording = rememberUpdatedState(isRecording)
     DisposableEffect(Unit) {
         onDispose {
             latestRecorder.value?.let { active ->
@@ -320,7 +321,7 @@ internal fun ConversationScreen(
             }
             // Leaving the composer cancels an unfinished recording rather than
             // leaving a silent, incomplete file in app-private storage.
-            if (isRecording) latestRecordingFile.value?.delete()
+            if (latestIsRecording.value) latestRecordingFile.value?.delete()
         }
     }
 
