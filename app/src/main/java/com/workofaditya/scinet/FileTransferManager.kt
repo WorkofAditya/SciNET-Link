@@ -382,17 +382,29 @@ internal object FileTransferManager {
                     messageKind = when (message.optString("messageKind")) { "voice" -> "voice"; "folder" -> "folder"; else -> "file" }
                 )
                 if (message.optBoolean("chatMessage")) {
+                    val messageKind = when (message.optString("messageKind")) {
+                        "voice" -> "voice"
+                        "folder" -> "folder"
+                        else -> "file"
+                    }
+                    val fileName = safeFileName(message.optString("fileName", "file"))
                     ChatStore.addAttachment(
                         context = context,
                         transferId = id,
                         peerId = peerId,
                         peerName = peerName,
                         outgoing = false,
-                        kind = when (message.optString("messageKind")) { "voice" -> "voice"; "folder" -> "folder"; else -> "file" },
-                        fileName = safeFileName(message.optString("fileName", "file")),
+                        kind = messageKind,
+                        fileName = fileName,
                         uri = null,
                         status = "offered"
                     )
+                    val notificationText = when (messageKind) {
+                        "voice" -> "Sent you a voice message"
+                        "folder" -> "Sent you a folder archive: $fileName"
+                        else -> "Sent you a file: $fileName"
+                    }
+                    showIncomingMessageNotification(context, peerName, notificationText)
                 }
             }
             "file_accept" -> {
