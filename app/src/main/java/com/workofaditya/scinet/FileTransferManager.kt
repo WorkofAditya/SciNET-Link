@@ -42,12 +42,6 @@ internal data class TransferUiItem(
     val messageKind: String
 )
 
-internal data class IncomingTextMessage(
-    val id: String,
-    val peerName: String,
-    val text: String
-)
-
 internal data class MessagePulse(
     val fromPeerId: String,
     val toPeerId: String,
@@ -107,7 +101,6 @@ internal object FileTransferManager {
     private const val TRANSFER_DIRECTORY = "scinet-transfers"
 
     private val records = ConcurrentHashMap<String, TransferRecord>()
-    private val messages = CopyOnWriteArrayList<IncomingTextMessage>()
     private val pulses = CopyOnWriteArrayList<MessagePulse>()
     private val meshTransfers = ConcurrentHashMap<String, MeshTransferActivity>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -130,12 +123,6 @@ internal object FileTransferManager {
         return records.values
             .map { synchronized(it) { it.snapshot() } }
             .sortedBy { it.id }
-    }
-
-    fun pendingMessages(): List<IncomingTextMessage> = messages.toList()
-
-    fun dismissMessage(id: String) {
-        messages.removeIf { it.id == id }
     }
 
     fun messagePulses(): List<MessagePulse> {
