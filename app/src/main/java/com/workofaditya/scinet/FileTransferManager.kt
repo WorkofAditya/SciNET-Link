@@ -229,7 +229,7 @@ internal object FileTransferManager {
             sourceUri = uri,
             status = "offering",
             isChatMessage = asChatMessage,
-            messageKind = if (messageKind == "voice") "voice" else "file"
+            messageKind = when (messageKind) { "voice" -> "voice"; "folder" -> "folder"; else -> "file" }
         )
         records[id] = record
         if (record.isChatMessage) {
@@ -380,7 +380,7 @@ internal object FileTransferManager {
                     mimeType = message.optString("mimeType", "application/octet-stream"),
                     status = "offered",
                     isChatMessage = message.optBoolean("chatMessage"),
-                    messageKind = if (message.optString("messageKind") == "voice") "voice" else "file"
+                    messageKind = when (message.optString("messageKind")) { "voice" -> "voice"; "folder" -> "folder"; else -> "file" }
                 )
                 if (message.optBoolean("chatMessage")) {
                     ChatStore.addAttachment(
@@ -389,7 +389,7 @@ internal object FileTransferManager {
                         peerId = peerId,
                         peerName = peerName,
                         outgoing = false,
-                        kind = if (message.optString("messageKind") == "voice") "voice" else "file",
+                        kind = when (message.optString("messageKind")) { "voice" -> "voice"; "folder" -> "folder"; else -> "file" },
                         fileName = safeFileName(message.optString("fileName", "file")),
                         uri = null,
                         status = "offered"
