@@ -461,7 +461,7 @@ private fun MeshGraphScreen() {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { FileTransferManager.declineIncoming(offeredFile.id) }) {
+                TextButton(onClick = { FileTransferManager.declineIncoming(context, offeredFile.id) }) {
                     Text("Decline")
                 }
             },
