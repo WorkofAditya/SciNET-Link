@@ -66,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -138,7 +139,7 @@ internal fun DeviceActionSheet(
                     Icon(Icons.Default.Wifi, null, tint = qualityColor, modifier = Modifier.size(16.dp))
                     Text(peer.linkQuality, color = qualityColor, style = MaterialTheme.typography.labelMedium)
                     if (peer.latencyMs >= 0L) {
-                        Text("· \${peer.latencyMs} ms", color = MessengerMuted, style = MaterialTheme.typography.labelSmall)
+                        Text("· ${peer.latencyMs} ms", color = MessengerMuted, style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 Text(
@@ -242,15 +243,18 @@ internal fun ConversationScreen(
     }
 
     fun startRecording() {
+        val directory = File(context.filesDir, "voice-messages").apply { mkdirs() }
+        val file = File(directory, "voice-${System.currentTimeMillis()}.m4a")
+        var candidate: MediaRecorder? = null
+
         runCatching {
-            val directory = File(context.filesDir, "voice-messages").apply { mkdirs() }
-            val file = File(directory, "voice-\${System.currentTimeMillis()}.m4a")
             val activeRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(context)
             } else {
                 @Suppress("DEPRECATION")
                 MediaRecorder()
             }
+            candidate = activeRecorder
             activeRecorder.apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
                 setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
@@ -267,11 +271,11 @@ internal fun ConversationScreen(
             recordingSeconds = 0
             isRecording = true
         }.onFailure {
-            recorder?.release()
+            candidate?.let { runCatching { it.release() } }
             recorder = null
-            recordingFile?.delete()
+            file.delete()
             recordingFile = null
-            Toast.makeText(context, "Could not start voice recording: \${it.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Could not start voice recording: ${it.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -285,7 +289,7 @@ internal fun ConversationScreen(
         if (activeRecorder != null) {
             runCatching { activeRecorder.stop() }
             runCatching { activeRecorder.reset() }
-            activeRecorder.release()
+            runCatching { activeRecorder.release() }
         }
         if (file == null || !file.isFile || file.length() == 0L) {
             file?.delete()
@@ -306,11 +310,12 @@ internal fun ConversationScreen(
         else Toast.makeText(context, "Microphone permission is required for voice messages", Toast.LENGTH_SHORT).show()
     }
 
+    val latestRecorder = rememberUpdatedState(recorder)
     DisposableEffect(Unit) {
         onDispose {
-            recorder?.let { active ->
+            latestRecorder.value?.let { active ->
                 runCatching { active.stop() }
-                active.release()
+                runCatching { active.release() }
             }
         }
     }
@@ -345,7 +350,7 @@ internal fun ConversationScreen(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(peer.name, color = MessengerText, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text(
-                    if (peer.ipAddress.isBlank()) peer.linkQuality else "\${peer.ipAddress} · \${peer.linkQuality.lowercase()}",
+                    if (peer.ipAddress.isBlank()) peer.linkQuality else "${peer.ipAddress} · ${peer.linkQuality.lowercase()}",
                     color = MessengerMuted,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1
@@ -600,10 +605,10 @@ private fun VoicePlayback(uri: String) {
     var isPlaying by remember(uri) { mutableStateOf(false) }
     var isPreparing by remember(uri) { mutableStateOf(false) }
 
+    val latestPlayer = rememberUpdatedState(player)
     DisposableEffect(uri) {
         onDispose {
-            player?.release()
-            player = null
+            latestPlayer.value?.let { runCatching { it.release() } }
         }
     }
 
