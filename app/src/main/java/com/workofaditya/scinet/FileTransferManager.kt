@@ -37,7 +37,9 @@ internal data class TransferUiItem(
     val direction: String,
     val status: String,
     val openUri: Uri?,
-    val mimeType: String
+    val mimeType: String,
+    val isChatMessage: Boolean,
+    val messageKind: String
 )
 
 internal data class IncomingTextMessage(
@@ -79,14 +81,18 @@ private class TransferRecord(
     @Volatile var savedUri: Uri? = null,
     @Volatile var completedAt: Long = 0L,
     @Volatile var transferredBytes: Long = 0L,
-    @Volatile var status: String
+    @Volatile var status: String,
+    val isChatMessage: Boolean = false,
+    val messageKind: String = "file"
 ) {
     fun snapshot() = TransferUiItem(
         id, peerId, peerName, fileName, totalBytes,
         transferredBytes.coerceIn(0L, totalBytes),
         direction, status,
         if (direction == "outgoing") sourceUri else savedUri,
-        mimeType
+        mimeType,
+        isChatMessage,
+        messageKind
     )
 }
 
@@ -116,7 +122,8 @@ internal object FileTransferManager {
         val now = System.currentTimeMillis()
         records.entries.removeIf { entry ->
             val record = entry.value
-            record.status == "completed" &&
+            !record.isChatMessage &&
+                record.status == "completed" &&
                 record.completedAt > 0L &&
                 now - record.completedAt >= 3_000L
         }
@@ -193,7 +200,14 @@ internal object FileTransferManager {
         }
     }
 
-    fun beginOutgoing(context: Context, peerId: String, peerName: String, uri: Uri): Boolean {
+    fun beginOutgoing(
+        context: Context,
+        peerId: String,
+        peerName: String,
+        uri: Uri,
+        asChatMessage: Boolean = false,
+        messageKind: String = "file"
+    ): Boolean {
         val resolver = context.contentResolver
         var fileName = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "file" } ?: "file"
         var size = -1L
@@ -226,9 +240,18 @@ internal object FileTransferManager {
             direction = "outgoing",
             mimeType = mime,
             sourceUri = uri,
-            status = "offering"
+            status = "offering",
+            isChatMessage = asChatMessage,
+            messageKind = if (messageKind == "voice") "voice" else "file"
         )
         records[id] = record
+        if (record.isChatMessage) {
+            ChatStore.addAttachment(
+                context, id, peerId, peerName, outgoing = true,
+                kind = record.messageKind, fileName = safeName,
+                uri = uri.toString(), status = "offering"
+            )
+        }
 
         val offered = send(
             peerId,
@@ -238,9 +261,12 @@ internal object FileTransferManager {
                 .put("fileName", safeName)
                 .put("totalBytes", size)
                 .put("mimeType", mime)
+                .put("chatMessage", record.isChatMessage)
+                .put("messageKind", record.messageKind)
         )
         if (!offered) {
             record.status = "failed"
+            if (record.isChatMessage) ChatStore.updateAttachment(context, id, "failed")
             return false
         }
         return true
@@ -255,6 +281,7 @@ internal object FileTransferManager {
             if (!part.exists()) part.createNewFile()
             record.transferredBytes = part.length().coerceAtMost(record.totalBytes)
             record.status = "transferring"
+            if (record.isChatMessage) ChatStore.updateAttachment(context, transferId, "transferring")
         }
         send(record.peerId, JSONObject().put("type", "file_accept").put("transferId", transferId))
         if (record.totalBytes == 0L) {
@@ -264,23 +291,31 @@ internal object FileTransferManager {
         }
     }
 
-    fun declineIncoming(transferId: String) {
+    fun declineIncoming(context: Context, transferId: String) {
         val record = records[transferId] ?: return
         record.status = "rejected"
+        if (record.isChatMessage) ChatStore.updateAttachment(context, transferId, "rejected")
         send(record.peerId, JSONObject().put("type", "file_reject").put("transferId", transferId))
     }
 
     fun control(context: Context, transferId: String, action: String) {
         val record = records[transferId] ?: return
         when (action) {
-            "pause" -> if (record.status == "transferring") record.status = "paused"
-            "resume" -> if (record.status == "paused") record.status = "transferring"
+            "pause" -> if (record.status == "transferring") {
+                record.status = "paused"
+                if (record.isChatMessage) ChatStore.updateAttachment(context, transferId, "paused")
+            }
+            "resume" -> if (record.status == "paused") {
+                record.status = "transferring"
+                if (record.isChatMessage) ChatStore.updateAttachment(context, transferId, "transferring")
+            }
             "cancel" -> {
                 if (record.status in setOf("completed", "cancelled", "rejected", "failed")) {
                     records.remove(transferId)
                     return
                 }
                 record.status = "cancelled"
+                if (record.isChatMessage) ChatStore.updateAttachment(context, transferId, "cancelled")
                 if (record.direction == "incoming") partialFile(context, transferId).delete()
             }
             else -> return
@@ -298,6 +333,25 @@ internal object FileTransferManager {
     fun sendTextToAll(text: String): Int {
         val connectedPeerIds = PeerNetworkState.peers.keys.toList()
         return connectedPeerIds.count { peerId -> sendText(peerId, text) }
+    }
+
+    fun sendChatText(context: Context, peerId: String, peerName: String, text: String): Boolean {
+        val value = text.trim()
+        if (value.isEmpty() || value.length > 16000) return false
+        val id = UUID.randomUUID().toString()
+        val sent = send(
+            peerId,
+            JSONObject()
+                .put("type", "text_message")
+                .put("messageId", id)
+                .put("text", value)
+                .put("createdAt", System.currentTimeMillis())
+        )
+        if (sent) {
+            ChatStore.addText(context, id, peerId, peerName, outgoing = true, text = value)
+            publishMeshActivity("message", PeerNetworkState.localDeviceId, peerId)
+        }
+        return sent
     }
 
     fun sendText(peerId: String, text: String): Boolean {
@@ -337,18 +391,35 @@ internal object FileTransferManager {
                     totalBytes = size,
                     direction = "incoming",
                     mimeType = message.optString("mimeType", "application/octet-stream"),
-                    status = "offered"
+                    status = "offered",
+                    isChatMessage = message.optBoolean("chatMessage"),
+                    messageKind = if (message.optString("messageKind") == "voice") "voice" else "file"
                 )
+                if (message.optBoolean("chatMessage")) {
+                    ChatStore.addAttachment(
+                        context = context,
+                        transferId = id,
+                        peerId = peerId,
+                        peerName = peerName,
+                        outgoing = false,
+                        kind = if (message.optString("messageKind") == "voice") "voice" else "file",
+                        fileName = safeFileName(message.optString("fileName", "file")),
+                        uri = null,
+                        status = "offered"
+                    )
+                }
             }
             "file_accept" -> {
                 val record = records[transferId] ?: return
                 if (record.direction == "outgoing" && record.status == "offering") {
                     record.status = "transferring"
+                    if (record.isChatMessage) ChatStore.updateAttachment(context, transferId, "transferring")
                     publishFileActivity(record, active = true)
                 }
             }
             "file_reject" -> records[transferId]?.let {
                 it.status = "rejected"
+                if (it.isChatMessage) ChatStore.updateAttachment(context, transferId, "rejected")
                 publishFileActivity(it, active = false)
             }
             "file_progress" -> {
@@ -362,14 +433,17 @@ internal object FileTransferManager {
                 when (message.optString("action")) {
                     "pause" -> if (record.status == "transferring") {
                         record.status = "paused"
+                        if (record.isChatMessage) ChatStore.updateAttachment(context, transferId, "paused")
                         publishFileActivity(record, active = false)
                     }
                     "resume" -> if (record.status == "paused") {
                         record.status = "transferring"
+                        if (record.isChatMessage) ChatStore.updateAttachment(context, transferId, "transferring")
                         publishFileActivity(record, active = true)
                     }
                     "cancel" -> {
                         record.status = "cancelled"
+                        if (record.isChatMessage) ChatStore.updateAttachment(context, transferId, "cancelled")
                         publishFileActivity(record, active = false)
                         if (record.direction == "incoming") partialFile(context, transferId).delete()
                     }
@@ -380,11 +454,13 @@ internal object FileTransferManager {
                     it.transferredBytes = it.totalBytes
                     it.status = "completed"
                     it.completedAt = System.currentTimeMillis()
+                    if (it.isChatMessage) ChatStore.updateAttachment(context, transferId, "completed")
                     publishFileActivity(it, active = false)
                 }
             }
             "file_error" -> records[transferId]?.let {
                 it.status = "failed"
+                if (it.isChatMessage) ChatStore.updateAttachment(context, transferId, "failed")
                 publishFileActivity(it, active = false)
             }
             "text_message" -> {
@@ -392,7 +468,16 @@ internal object FileTransferManager {
                 if (text.isNotBlank()) {
                     val peerName = PeerNetworkState.peers[peerId]?.optString("name")?.ifBlank { "SciNET device" }
                         ?: "SciNET device"
-                    messages.add(IncomingTextMessage(message.optString("messageId").ifBlank { UUID.randomUUID().toString() }, peerName, text))
+                    val messageId = message.optString("messageId").ifBlank { UUID.randomUUID().toString() }
+                    ChatStore.addText(
+                        context = context,
+                        id = messageId,
+                        peerId = peerId,
+                        peerName = peerName,
+                        outgoing = false,
+                        text = text,
+                        createdAt = message.optLong("createdAt", System.currentTimeMillis())
+                    )
                     if (!MainActivity.isAppVisible) {
                         showIncomingMessageNotification(context, peerName, text)
                     }
@@ -551,6 +636,7 @@ internal object FileTransferManager {
         } catch (error: Exception) {
             if (record.status !in setOf("cancelled", "completed")) {
                 record.status = "failed"
+                if (record.isChatMessage) ChatStore.updateAttachment(context, record.id, "failed")
                 publishFileActivity(record, active = false)
                 send(
                     record.peerId,
@@ -604,10 +690,14 @@ internal object FileTransferManager {
             record.transferredBytes = record.totalBytes
             record.status = "completed"
             record.completedAt = System.currentTimeMillis()
+            if (record.isChatMessage) {
+                ChatStore.updateAttachment(context, record.id, "completed", record.savedUri?.toString())
+            }
             publishFileActivity(record, active = false)
             send(record.peerId, JSONObject().put("type", "file_complete").put("transferId", record.id))
         } catch (error: Exception) {
             record.status = "failed"
+            if (record.isChatMessage) ChatStore.updateAttachment(context, record.id, "failed")
             publishFileActivity(record, active = false)
             send(
                 record.peerId,
