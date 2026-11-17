@@ -562,9 +562,7 @@ class PeerNetworkService : Service() {
                                                 .toString()
                                         )
                                     )
-                                }
-                            }
-                            if (message.optString("type") == "heartbeat_ack") {
+                                } else if (message.optString("type") == "heartbeat_ack") {
                                 val sentAt = message.optLong("sentAt", 0L)
                                 if (sentAt > 0L) {
                                     val latency = (System.currentTimeMillis() - sentAt).coerceAtLeast(0L)
