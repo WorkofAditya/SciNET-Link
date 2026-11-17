@@ -316,6 +316,13 @@ private fun MeshGraphScreen() {
                 }
             }
         }
+
+        if (activeConversation != null) {
+            ConversationScreen(
+                peer = activeConversation!!,
+                onBack = { activeConversation = null }
+            )
+        }
     }
 
 
@@ -364,13 +371,6 @@ private fun MeshGraphScreen() {
             containerColor = Color(0xFF121923),
             titleContentColor = LocalNodeColor,
             textContentColor = LabelColor
-        )
-    }
-
-    if (activeConversation != null) {
-        ConversationScreen(
-            peer = activeConversation!!,
-            onBack = { activeConversation = null }
         )
     }
 
