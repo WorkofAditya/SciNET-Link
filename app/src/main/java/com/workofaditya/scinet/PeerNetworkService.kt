@@ -563,13 +563,14 @@ class PeerNetworkService : Service() {
                                         )
                                     )
                                 } else if (message.optString("type") == "heartbeat_ack") {
-                                val sentAt = message.optLong("sentAt", 0L)
-                                if (sentAt > 0L) {
-                                    val latency = (System.currentTimeMillis() - sentAt).coerceAtLeast(0L)
-                                    peerRecord.put("latencyMs", latency)
-                                    PeerNetworkState.knownPeers[remoteId]
-                                        ?.put("latencyMs", latency)
-                                        ?.put("updatedAt", System.currentTimeMillis())
+                                    val sentAt = message.optLong("sentAt", 0L)
+                                    if (sentAt > 0L) {
+                                        val latency = (System.currentTimeMillis() - sentAt).coerceAtLeast(0L)
+                                        peerRecord.put("latencyMs", latency)
+                                        PeerNetworkState.knownPeers[remoteId]
+                                            ?.put("latencyMs", latency)
+                                            ?.put("updatedAt", System.currentTimeMillis())
+                                    }
                                 }
                             }
                         } finally {
