@@ -3,4 +3,10 @@
     <external-files-path
         name="scinet_downloads"
         path="Download/" />
+    <files-path
+        name="scinet_voice_messages"
+        path="voice-messages/" />
+    <files-path
+        name="scinet_folder_shares"
+        path="folder-shares/" />
 </paths>
