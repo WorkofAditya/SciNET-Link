@@ -365,7 +365,7 @@ private fun MeshGraphScreen() {
             }
     }
     val selfId = topology.optString("selfId")
-    val visibleTransfers = transfers.filter { !it.isChatMessage && it.status != "offered" }.takeLast(3)
+    val visibleTransfers = transfers.filter { it.status != "offered" }.takeLast(3)
     val offeredFile = transfers.firstOrNull {
         it.direction == "incoming" && it.status == "offered" &&
             (!it.isChatMessage || it.peerId != activeConversation?.id)
@@ -430,11 +430,19 @@ private fun MeshGraphScreen() {
             )
         }
 
+        if (activeConversation != null) {
+            ConversationScreen(
+                peer = activeConversation!!,
+                onBack = { activeConversation = null }
+            )
+        }
+
         if (visibleTransfers.isNotEmpty()) {
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .imePadding()
                     .padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -456,16 +464,9 @@ private fun MeshGraphScreen() {
             }
         }
 
-        if (activeConversation != null) {
-            ConversationScreen(
-                peer = activeConversation!!,
-                onBack = { activeConversation = null }
-            )
-        }
-
         AnimatedVisibility(
             visible = notificationVisible && currentNotification != null,
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 14.dp),
             enter = fadeIn(animationSpec = tween(160)) +
                 slideInVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) { -it / 3 } +
                 scaleIn(animationSpec = tween(220, easing = FastOutSlowInEasing), initialScale = 0.97f),
@@ -774,14 +775,10 @@ private fun MeshGraph(
         previousConnectedIds = connectionSnapshot
     }
 
-    val hasMotion = activeTransfers.isNotEmpty() || meshTransferActivities.isNotEmpty() ||
-        messagePulses.isNotEmpty() || connectionEffects.isNotEmpty()
-    LaunchedEffect(hasMotion) {
-        if (hasMotion) {
-            while (true) {
-                animationTime = System.currentTimeMillis()
-                delay(16)
-            }
+    LaunchedEffect(Unit) {
+        while (true) {
+            animationTime = System.currentTimeMillis()
+            delay(16)
         }
     }
 
@@ -868,18 +865,7 @@ private fun MeshGraph(
         positions.forEach { (id, point) -> lastDrawnPositions[id] = point }
         val connectedIds = connectedNodes.map { it.optString("id") }
 
-        fun edgeKey(first: String, second: String): Pair<String, String> =
-            if (first <= second) first to second else second to first
-
-        val activeTransferEdges = buildSet {
-            activeTransfers.forEach { add(edgeKey(selfId, it.peerId)) }
-            meshTransferActivities.forEach { add(edgeKey(it.fromPeerId, it.toPeerId)) }
-        }
-        val messageEdges = messagePulses.associateBy { edgeKey(it.fromPeerId, it.toPeerId) }
-
-        // Draw every pair in the mesh. Active transfers breathe along their
-        // entire link; message links brighten once and softly fade away.
-        val transferBreath = (kotlin.math.sin(animationTime / 360.0).toFloat() + 1f) / 2f
+        // Every pair has a base mesh link, including peer-to-peer links.
         for (i in connectedIds.indices) {
             for (j in i + 1 until connectedIds.size) {
                 val firstId = connectedIds[i]
@@ -893,30 +879,54 @@ private fun MeshGraph(
                     end = b,
                     strokeWidth = if (localLink) 1.55.dp.toPx() else 1.3.dp.toPx()
                 )
-
-                val key = edgeKey(firstId, secondId)
-                if (key in activeTransferEdges) {
-                    drawLine(
-                        color = PeerNodeColor.copy(alpha = 0.18f + transferBreath * 0.25f),
-                        start = a,
-                        end = b,
-                        strokeWidth = (2.2f + transferBreath * 1.4f).dp.toPx()
-                    )
-                }
-                val messagePulse = messageEdges[key]
-                if (messagePulse != null) {
-                    val elapsed = (animationTime - messagePulse.createdAt).coerceAtLeast(0L)
-                    val remaining = (1f - elapsed / 900f).coerceIn(0f, 1f)
-                    if (remaining > 0f) {
-                        drawLine(
-                            color = PeerNodeColor.copy(alpha = remaining * 0.58f),
-                            start = a,
-                            end = b,
-                            strokeWidth = (2.0f + remaining * 1.1f).dp.toPx()
-                        )
-                    }
-                }
             }
+        }
+
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val localPoint = positions[selfId] ?: center
+
+        // Original SciNET discovery/radar signal, restored unchanged.
+        val signalPhase = (animationTime % 6000L).toFloat() / 6000f
+        val signalMaxRadius = kotlin.math.sqrt(
+            maxOf(
+                center.x * center.x + center.y * center.y,
+                (size.width - center.x) * (size.width - center.x) +
+                    (size.height - center.y) * (size.height - center.y)
+            )
+        )
+        drawCircle(
+            color = PeerNodeColor.copy(alpha = 0.42f * (1f - signalPhase)),
+            radius = (signalMaxRadius * signalPhase).coerceAtLeast(0.5f),
+            center = center,
+            style = Stroke(width = 1.15.dp.toPx())
+        )
+
+        // File transfers use the original moving teal data packet.
+        activeTransfers.forEach { transfer ->
+            val peerPoint = positions[transfer.peerId] ?: return@forEach
+            val localToPeer = transfer.direction == "outgoing"
+            val start = if (localToPeer) localPoint else peerPoint
+            val end = if (localToPeer) peerPoint else localPoint
+            val progress = (animationTime % 1450L).toFloat() / 1450f
+            drawDataPacket(start, end, progress, 2.4.dp.toPx())
+        }
+        meshTransferActivities
+            .filter { it.fromPeerId != selfId && it.toPeerId != selfId }
+            .forEach { activity ->
+                val start = positions[activity.fromPeerId] ?: return@forEach
+                val end = positions[activity.toPeerId] ?: return@forEach
+                val progress = (animationTime % 1450L).toFloat() / 1450f
+                drawDataPacket(start, end, progress, 2.4.dp.toPx())
+            }
+
+        // Each message event is drawn separately, never collapsed by edge.
+        // Message packets are pale, envelope-shaped and travel independently.
+        messagePulses.forEach { pulse ->
+            val age = (animationTime - pulse.createdAt).coerceAtLeast(0L)
+            if (age > 900L) return@forEach
+            val start = positions[pulse.fromPeerId] ?: return@forEach
+            val end = positions[pulse.toPeerId] ?: return@forEach
+            drawMessagePacket(start, end, (age / 900f).coerceIn(0f, 1f), 4.0.dp.toPx())
         }
 
         connectionEffects.forEach { effect ->
@@ -988,6 +998,56 @@ private fun MeshGraph(
             )
         }
     }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDataPacket(
+    start: Offset,
+    end: Offset,
+    progress: Float,
+    radius: Float
+) {
+    val dx = end.x - start.x
+    val dy = end.y - start.y
+    val distance = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+    val point = Offset(start.x + dx * progress, start.y + dy * progress)
+    val angle = Math.toDegrees(atan2(dy, dx).toDouble()).toFloat()
+    val trailX = dx / distance
+    val trailY = dy / distance
+
+    drawCircle(PeerNodeColor.copy(alpha = 0.34f), radius * 0.62f, Offset(point.x - trailX * radius * 3.1f, point.y - trailY * radius * 3.1f))
+    drawCircle(PeerNodeColor.copy(alpha = 0.58f), radius * 0.82f, Offset(point.x - trailX * radius * 1.8f, point.y - trailY * radius * 1.8f))
+    rotate(degrees = angle, pivot = point) {
+        drawRoundRect(
+            color = PeerNodeColor,
+            topLeft = Offset(point.x - radius * 2f, point.y - radius),
+            size = Size(radius * 4f, radius * 2f),
+            cornerRadius = CornerRadius(radius)
+        )
+        drawCircle(Color.White.copy(alpha = 0.9f), radius * 0.42f, point)
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMessagePacket(
+    start: Offset,
+    end: Offset,
+    progress: Float,
+    size: Float
+) {
+    val point = Offset(start.x + (end.x - start.x) * progress, start.y + (end.y - start.y) * progress)
+    val alpha = (1f - (progress * 0.22f)).coerceIn(0f, 1f)
+    drawCircle(Color(0xFFDBE9FF).copy(alpha = 0.16f * alpha), size * 1.9f, point)
+    drawRoundRect(
+        color = Color(0xFFEAF2FF).copy(alpha = alpha),
+        topLeft = Offset(point.x - size * 1.45f, point.y - size),
+        size = Size(size * 2.9f, size * 2f),
+        cornerRadius = CornerRadius(size * 0.42f)
+    )
+    val fold = Path().apply {
+        moveTo(point.x - size * 1.25f, point.y - size * 0.72f)
+        lineTo(point.x, point.y + size * 0.12f)
+        lineTo(point.x + size * 1.25f, point.y - size * 0.72f)
+    }
+    drawPath(fold, color = Color(0xFF24364C).copy(alpha = alpha), style = Stroke(width = size * 0.22f))
 }
 
 private fun graphNodePositions(
