@@ -14,6 +14,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -97,6 +105,13 @@ private val LabelPaintColor = android.graphics.Color.rgb(177, 190, 202)
 
 private data class PeerTarget(val id: String, val name: String, val isSelf: Boolean = false)
 
+private data class NodeConnectionEffect(
+    val id: String,
+    val connected: Boolean,
+    val position: Offset?,
+    val startedAt: Long
+)
+
 class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_CHAT_PEER_ID = "com.workofaditya.scinet.OPEN_CHAT_PEER_ID"
@@ -172,7 +187,11 @@ private fun MeshGraphScreen() {
     var activeConversation by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var pendingFolderPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var fakeDevices by remember { mutableStateOf(emptyList<PeerConnectionInfo>()) }
-    var incomingMessages by remember { mutableStateOf(emptyList<ChatMessage>()) }
+    var pendingNotifications by remember { mutableStateOf(emptyList<ChatMessage>()) }
+    var currentNotification by remember { mutableStateOf<ChatMessage?>(null) }
+    var notificationVisible by remember { mutableStateOf(false) }
+    var knownIncomingMessageIds by remember { mutableStateOf(emptySet<String>()) }
+    var notificationHistoryInitialized by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -254,9 +273,53 @@ private fun MeshGraphScreen() {
     LaunchedEffect(activeConversation?.id) {
         while (true) {
             activeConversation?.let { ChatStore.markConversationRead(context, it.id) }
-            incomingMessages = ChatStore.unreadMessages(context)
-                .filter { it.peerId != activeConversation?.id }
+            val unread = ChatStore.unreadMessages(context)
+            if (!notificationHistoryInitialized) {
+                knownIncomingMessageIds = unread.map { it.id }.toSet()
+                notificationHistoryInitialized = true
+            } else {
+                val freshMessages = unread.filter {
+                    it.peerId != activeConversation?.id && it.id !in knownIncomingMessageIds
+                }
+                if (freshMessages.isNotEmpty()) {
+                    pendingNotifications = (pendingNotifications + freshMessages)
+                        .distinctBy { it.id }
+                        .takeLast(30)
+                }
+                knownIncomingMessageIds = (knownIncomingMessageIds + unread.map { it.id })
+                    .toList().takeLast(512).toSet()
+            }
+            activeConversation?.let { openPeer ->
+                pendingNotifications = pendingNotifications.filterNot { it.peerId == openPeer.id }
+                if (currentNotification?.peerId == openPeer.id) notificationVisible = false
+            }
             delay(350)
+        }
+    }
+
+    LaunchedEffect(pendingNotifications, currentNotification?.id) {
+        if (currentNotification == null && pendingNotifications.isNotEmpty()) {
+            currentNotification = pendingNotifications.first()
+            pendingNotifications = pendingNotifications.drop(1)
+            notificationVisible = true
+        }
+    }
+
+    LaunchedEffect(currentNotification?.id) {
+        if (currentNotification != null) {
+            notificationVisible = true
+            delay(2_000L)
+            notificationVisible = false
+        }
+    }
+
+    LaunchedEffect(notificationVisible, currentNotification?.id) {
+        val displayed = currentNotification ?: return@LaunchedEffect
+        if (!notificationVisible) {
+            delay(240L)
+            if (!notificationVisible && currentNotification?.id == displayed.id) {
+                currentNotification = null
+            }
         }
     }
 
@@ -400,27 +463,26 @@ private fun MeshGraphScreen() {
             )
         }
 
-        if (incomingMessages.isNotEmpty()) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .fillMaxWidth()
-                    .heightIn(max = 340.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                incomingMessages.forEach { message ->
-                    IncomingMessagePopup(message) {
-                        ChatStore.markConversationRead(context, message.peerId)
-                        activeConversation = PeerNetworkState.connectionInfo(message.peerId) ?: PeerConnectionInfo(
-                            id = message.peerId,
-                            name = message.peerName,
-                            ipAddress = "",
-                            latencyMs = -1L
-                        )
-                    }
+        AnimatedVisibility(
+            visible = notificationVisible && currentNotification != null,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
+            enter = fadeIn(animationSpec = tween(160)) +
+                slideInVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) { -it / 3 } +
+                scaleIn(animationSpec = tween(220, easing = FastOutSlowInEasing), initialScale = 0.97f),
+            exit = fadeOut(animationSpec = tween(180)) +
+                slideOutVertically(animationSpec = tween(180, easing = FastOutSlowInEasing)) { -it / 4 }
+        ) {
+            currentNotification?.let { message ->
+                IncomingMessagePopup(message) {
+                    ChatStore.markConversationRead(context, message.peerId)
+                    pendingNotifications = pendingNotifications.filterNot { it.peerId == message.peerId }
+                    notificationVisible = false
+                    activeConversation = PeerNetworkState.connectionInfo(message.peerId) ?: PeerConnectionInfo(
+                        id = message.peerId,
+                        name = message.peerName,
+                        ipAddress = "",
+                        latencyMs = -1L
+                    )
                 }
             }
         }
@@ -681,15 +743,55 @@ private fun MeshGraph(
     var draggedNodePositions by remember { mutableStateOf(emptyMap<String, Offset>()) }
     val currentDraggedNodePositions by rememberUpdatedState(draggedNodePositions)
     var draggedNodeId by remember { mutableStateOf<String?>(null) }
-    val hasAnimations = true
+    val connectedNodeSnapshot = nodes
+        .filter { it.optString("id").isNotBlank() && (it.optString("id") == selfId || it.optBoolean("self") || it.optBoolean("connected")) }
+        .distinctBy { it.optString("id") }
+        .sortedBy { it.optString("id") }
+    val connectionSnapshot = connectedNodeSnapshot.map { it.optString("id") }.toSet()
+    var previousConnectedIds by remember { mutableStateOf<Set<String>?>(null) }
+    var connectionEffects by remember { mutableStateOf(emptyList<NodeConnectionEffect>()) }
+    val lastDrawnPositions = remember { mutableMapOf<String, Offset>() }
+    val lastDrawnNames = remember { mutableMapOf<String, String>() }
     var animationTime by remember { mutableStateOf(System.currentTimeMillis()) }
 
-    LaunchedEffect(hasAnimations) {
-        if (hasAnimations) {
+    LaunchedEffect(connectionSnapshot, selfId) {
+        val previous = previousConnectedIds
+        if (previous != null) {
+            val now = System.currentTimeMillis()
+            val added = connectionSnapshot - previous
+            val removed = previous - connectionSnapshot
+            val effects = buildList {
+                added.forEach { id ->
+                    add(NodeConnectionEffect(id, true, null, now))
+                }
+                removed.forEach { id ->
+                    add(NodeConnectionEffect(id, false, lastDrawnPositions[id], now))
+                }
+            }
+            if (effects.isNotEmpty()) connectionEffects = (connectionEffects + effects).takeLast(12)
+        }
+        previousConnectedIds = connectionSnapshot
+        connectedNodeSnapshot.forEach { node ->
+            lastDrawnNames[node.optString("id")] = node.optString("name").ifBlank { "SciNET device" }
+        }
+    }
+
+    val hasMotion = activeTransfers.isNotEmpty() || meshTransferActivities.isNotEmpty() ||
+        messagePulses.isNotEmpty() || connectionEffects.isNotEmpty()
+    LaunchedEffect(hasMotion) {
+        if (hasMotion) {
             while (true) {
                 animationTime = System.currentTimeMillis()
                 delay(16)
             }
+        }
+    }
+
+    LaunchedEffect(connectionEffects) {
+        if (connectionEffects.isNotEmpty()) {
+            delay(900L)
+            val now = System.currentTimeMillis()
+            connectionEffects = connectionEffects.filter { now - it.startedAt < 850L }
         }
     }
 
@@ -763,72 +865,80 @@ private fun MeshGraph(
                 )
             }
     ) {
-        val connectedNodes = nodes
-            .filter { it.optString("id").isNotBlank() && (it.optString("id") == selfId || it.optBoolean("self") || it.optBoolean("connected")) }
-            .distinctBy { it.optString("id") }
-            .sortedBy { it.optString("id") }
+        val connectedNodes = connectedNodeSnapshot
         val positions = graphNodePositions(connectedNodes, size.width, size.height, selfId, draggedNodePositions)
+        positions.forEach { (id, point) -> lastDrawnPositions[id] = point }
         val connectedIds = connectedNodes.map { it.optString("id") }
 
-        // Three devices form an actual triangle. More devices are distributed
-        // evenly across concentric rings; every pair is joined by a straight edge.
+        fun edgeKey(first: String, second: String): Pair<String, String> =
+            if (first <= second) first to second else second to first
+
+        val activeTransferEdges = buildSet {
+            activeTransfers.forEach { add(edgeKey(selfId, it.peerId)) }
+            meshTransferActivities.forEach { add(edgeKey(it.fromPeerId, it.toPeerId)) }
+        }
+        val messageEdges = messagePulses.associateBy { edgeKey(it.fromPeerId, it.toPeerId) }
+
+        // Draw every pair in the mesh. Active transfers breathe along their
+        // entire link; message links brighten once and softly fade away.
+        val transferBreath = (kotlin.math.sin(animationTime / 360.0).toFloat() + 1f) / 2f
         for (i in connectedIds.indices) {
             for (j in i + 1 until connectedIds.size) {
-                val a = positions[connectedIds[i]] ?: continue
-                val b = positions[connectedIds[j]] ?: continue
-                val localLink = connectedIds[i] == selfId || connectedIds[j] == selfId
+                val firstId = connectedIds[i]
+                val secondId = connectedIds[j]
+                val a = positions[firstId] ?: continue
+                val b = positions[secondId] ?: continue
+                val localLink = firstId == selfId || secondId == selfId
                 drawLine(
                     color = ActiveLinkColor.copy(alpha = if (localLink) 0.78f else 0.62f),
                     start = a,
                     end = b,
                     strokeWidth = if (localLink) 1.55.dp.toPx() else 1.3.dp.toPx()
                 )
+
+                val key = edgeKey(firstId, secondId)
+                if (key in activeTransferEdges) {
+                    drawLine(
+                        color = PeerNodeColor.copy(alpha = 0.18f + transferBreath * 0.25f),
+                        start = a,
+                        end = b,
+                        strokeWidth = (2.2f + transferBreath * 1.4f).dp.toPx()
+                    )
+                }
+                val messagePulse = messageEdges[key]
+                if (messagePulse != null) {
+                    val elapsed = (animationTime - messagePulse.createdAt).coerceAtLeast(0L)
+                    val remaining = (1f - elapsed / 900f).coerceIn(0f, 1f)
+                    if (remaining > 0f) {
+                        drawLine(
+                            color = PeerNodeColor.copy(alpha = remaining * 0.58f),
+                            start = a,
+                            end = b,
+                            strokeWidth = (2.0f + remaining * 1.1f).dp.toPx()
+                        )
+                    }
+                }
             }
         }
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val localPoint = positions[selfId] ?: center
 
-        // The discovery pulse expands from the screen center, independently
-        // of the local device node's position in the mesh.
-        val signalPhase = (animationTime % 6000L).toFloat() / 6000f
-        val signalMaxRadius = kotlin.math.sqrt(
-            maxOf(
-                center.x * center.x + center.y * center.y,
-                (size.width - center.x) * (size.width - center.x) +
-                    (size.height - center.y) * (size.height - center.y)
+        connectionEffects.forEach { effect ->
+            val point = positions[effect.id] ?: effect.position ?: return@forEach
+            val progress = ((animationTime - effect.startedAt).coerceAtLeast(0L) / 850f).coerceIn(0f, 1f)
+            val effectColor = if (effect.connected) PeerNodeColor else Color(0xFFE28B83)
+            val alpha = (1f - progress) * 0.52f
+            val radius = peerRadius + 5.dp.toPx() + progress * 24.dp.toPx()
+            drawCircle(
+                color = effectColor.copy(alpha = alpha),
+                radius = radius,
+                center = point,
+                style = Stroke(width = (2.2f * (1f - progress)).coerceAtLeast(0.35f).dp.toPx())
             )
-        )
-        drawCircle(
-            color = PeerNodeColor.copy(alpha = 0.42f * (1f - signalPhase)),
-            radius = (signalMaxRadius * signalPhase).coerceAtLeast(0.5f),
-            center = center,
-            style = Stroke(width = 1.15.dp.toPx())
-        )
-
-        activeTransfers.forEach { transfer ->
-            val peerPoint = positions[transfer.peerId] ?: return@forEach
-            val localToPeer = transfer.direction == "outgoing"
-            val start = if (localToPeer) localPoint else peerPoint
-            val end = if (localToPeer) peerPoint else localPoint
-            val progress = (animationTime % 1450L).toFloat() / 1450f
-            drawDataPacket(start, end, progress, 2.4.dp.toPx())
-        }
-
-        meshTransferActivities
-            .filter { it.fromPeerId != selfId && it.toPeerId != selfId }
-            .forEach { activity ->
-                val start = positions[activity.fromPeerId] ?: return@forEach
-                val end = positions[activity.toPeerId] ?: return@forEach
-                val progress = (animationTime % 1450L).toFloat() / 1450f
-                drawDataPacket(start, end, progress, 2.4.dp.toPx())
-            }
-
-        messagePulses.forEach { pulse ->
-            val age = (animationTime - pulse.createdAt).coerceAtLeast(0L)
-            if (age > 700L) return@forEach
-            val start = positions[pulse.fromPeerId] ?: return@forEach
-            val end = positions[pulse.toPeerId] ?: return@forEach
-            drawMessageFlash(start, end, age.toFloat() / 700f, 2.8.dp.toPx())
+            drawCircle(
+                color = effectColor.copy(alpha = alpha * 0.42f),
+                radius = radius + 5.dp.toPx(),
+                center = point,
+                style = Stroke(width = 0.8.dp.toPx())
+            )
         }
 
         val nativeCanvas = drawContext.canvas.nativeCanvas
@@ -880,48 +990,6 @@ private fun MeshGraph(
             )
         }
     }
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDataPacket(
-    start: Offset,
-    end: Offset,
-    progress: Float,
-    radius: Float
-) {
-    val dx = end.x - start.x
-    val dy = end.y - start.y
-    val distance = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
-    val point = Offset(start.x + dx * progress, start.y + dy * progress)
-    val angle = Math.toDegrees(atan2(dy, dx).toDouble()).toFloat()
-    val trailX = dx / distance
-    val trailY = dy / distance
-
-    drawCircle(PeerNodeColor.copy(alpha = 0.34f), radius * 0.62f, Offset(point.x - trailX * radius * 3.1f, point.y - trailY * radius * 3.1f))
-    drawCircle(PeerNodeColor.copy(alpha = 0.58f), radius * 0.82f, Offset(point.x - trailX * radius * 1.8f, point.y - trailY * radius * 1.8f))
-    rotate(degrees = angle, pivot = point) {
-        drawRoundRect(
-            color = PeerNodeColor,
-            topLeft = Offset(point.x - radius * 2f, point.y - radius),
-            size = Size(radius * 4f, radius * 2f),
-            cornerRadius = CornerRadius(radius)
-        )
-        drawCircle(Color.White.copy(alpha = 0.9f), radius * 0.42f, point)
-    }
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMessageFlash(
-    start: androidx.compose.ui.geometry.Offset,
-    end: androidx.compose.ui.geometry.Offset,
-    progress: Float,
-    radius: Float
-) {
-    val point = androidx.compose.ui.geometry.Offset(
-        start.x + (end.x - start.x) * progress,
-        start.y + (end.y - start.y) * progress
-    )
-    drawCircle(Color.White.copy(alpha = 0.18f), radius = radius * 2.8f, center = point)
-    drawCircle(Color.White.copy(alpha = 0.42f), radius = radius * 1.7f, center = point)
-    drawCircle(Color.White, radius = radius, center = point)
 }
 
 private fun graphNodePositions(
