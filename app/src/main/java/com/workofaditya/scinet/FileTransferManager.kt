@@ -1,6 +1,8 @@
 package com.workofaditya.scinet
 
 import android.content.ContentValues
+import android.app.PendingIntent
+import android.content.Intent
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -404,7 +406,7 @@ internal object FileTransferManager {
                         "folder" -> "Sent you a folder archive: $fileName"
                         else -> "Sent you a file: $fileName"
                     }
-                    showIncomingMessageNotification(context, peerName, notificationText)
+                    showIncomingMessageNotification(context, peerId, peerName, notificationText)
                 }
             }
             "file_accept" -> {
@@ -477,7 +479,7 @@ internal object FileTransferManager {
                         createdAt = message.optLong("createdAt", System.currentTimeMillis())
                     )
                     if (!MainActivity.isAppVisible) {
-                        showIncomingMessageNotification(context, peerName, text)
+                        showIncomingMessageNotification(context, peerId, peerName, text)
                     }
                 }
             }
@@ -485,7 +487,7 @@ internal object FileTransferManager {
     }
 
 
-    private fun showIncomingMessageNotification(context: Context, peerName: String, text: String) {
+    private fun showIncomingMessageNotification(context: Context, peerId: String, peerName: String, text: String) {
         if (MainActivity.isAppVisible) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -501,14 +503,25 @@ internal object FileTransferManager {
                 ).apply { description = "Messages received while SciNET is in the background." }
             )
         }
+        val openConversation = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(MainActivity.EXTRA_OPEN_CHAT_PEER_ID, peerId)
+        }
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            peerId.hashCode(),
+            openConversation,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val notification = android.app.Notification.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_email)
             .setContentTitle("Message · $peerName")
             .setContentText(text.take(180))
             .setStyle(android.app.Notification.BigTextStyle().bigText(text.take(3000)))
+            .setContentIntent(contentIntent)
             .setAutoCancel(true)
             .build()
-        manager.notify(("message-" + System.currentTimeMillis()).hashCode(), notification)
+        manager.notify(peerId.hashCode(), notification)
     }
 
     fun writeIncomingChunk(
