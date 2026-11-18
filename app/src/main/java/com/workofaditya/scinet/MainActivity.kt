@@ -472,7 +472,7 @@ private fun MeshGraphScreen() {
             modifier = Modifier.align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 12.dp)
-                .padding(bottom = if (visibleTransfers.isNotEmpty()) 104.dp else 14.dp),
+                .padding(bottom = if (visibleTransfers.isNotEmpty()) 174.dp else 14.dp),
             enter = fadeIn(animationSpec = tween(160)) +
                 slideInVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) { -it / 3 } +
                 scaleIn(animationSpec = tween(220, easing = FastOutSlowInEasing), initialScale = 0.97f),
