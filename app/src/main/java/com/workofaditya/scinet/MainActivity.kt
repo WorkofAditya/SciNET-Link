@@ -747,11 +747,12 @@ private fun MeshGraph(
         .filter { it.optString("id").isNotBlank() && (it.optString("id") == selfId || it.optBoolean("self") || it.optBoolean("connected")) }
         .distinctBy { it.optString("id") }
         .sortedBy { it.optString("id") }
-    val connectionSnapshot = connectedNodeSnapshot.map { it.optString("id") }.toSet()
+    val connectionSnapshot = connectedNodeSnapshot
+        .filterNot { it.optString("id") == selfId || it.optBoolean("self") }
+        .map { it.optString("id") }.toSet()
     var previousConnectedIds by remember { mutableStateOf<Set<String>?>(null) }
     var connectionEffects by remember { mutableStateOf(emptyList<NodeConnectionEffect>()) }
     val lastDrawnPositions = remember { mutableMapOf<String, Offset>() }
-    val lastDrawnNames = remember { mutableMapOf<String, String>() }
     var animationTime by remember { mutableStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(connectionSnapshot, selfId) {
@@ -771,9 +772,6 @@ private fun MeshGraph(
             if (effects.isNotEmpty()) connectionEffects = (connectionEffects + effects).takeLast(12)
         }
         previousConnectedIds = connectionSnapshot
-        connectedNodeSnapshot.forEach { node ->
-            lastDrawnNames[node.optString("id")] = node.optString("name").ifBlank { "SciNET device" }
-        }
     }
 
     val hasMotion = activeTransfers.isNotEmpty() || meshTransferActivities.isNotEmpty() ||
