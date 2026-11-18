@@ -39,6 +39,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -443,7 +445,8 @@ private fun MeshGraphScreen() {
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .imePadding()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = if (activeConversation != null) 88.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 visibleTransfers.forEach { item ->
@@ -466,7 +469,10 @@ private fun MeshGraphScreen() {
 
         AnimatedVisibility(
             visible = notificationVisible && currentNotification != null,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 14.dp),
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp)
+                .padding(bottom = if (visibleTransfers.isNotEmpty()) 104.dp else 14.dp),
             enter = fadeIn(animationSpec = tween(160)) +
                 slideInVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) { -it / 3 } +
                 scaleIn(animationSpec = tween(220, easing = FastOutSlowInEasing), initialScale = 0.97f),
