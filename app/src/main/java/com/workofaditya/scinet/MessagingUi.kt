@@ -27,6 +27,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,6 +78,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -217,30 +222,9 @@ internal fun ConversationScreen(
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
     val listState = rememberLazyListState()
-    val coroutineScope = rememberCoroutineScope()
-    val isDemoPeer = peer.id.startsWith("demo-device-")
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
 
     fun sendAttachment(uri: Uri, kind: String) {
-        if (isDemoPeer) {
-            ChatStore.addAttachment(
-                context = context,
-                transferId = "demo-${System.currentTimeMillis()}",
-                peerId = peer.id,
-                peerName = peer.name,
-                outgoing = true,
-                kind = kind,
-                fileName = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: when (kind) {
-                    "voice" -> "Voice message.m4a"
-                    "folder" -> "Shared folder.zip"
-                    else -> "Attachment"
-                },
-                uri = uri.toString(),
-                status = "completed"
-            )
-            messages = ChatStore.messages(context, peer.id)
-            Toast.makeText(context, "Added to demo conversation", Toast.LENGTH_SHORT).show()
-            return
-        }
         val started = FileTransferManager.beginOutgoing(
             context = context,
             peerId = peer.id,
@@ -350,13 +334,15 @@ internal fun ConversationScreen(
     }
 
     LaunchedEffect(peer.id) {
+        ChatStore.markConversationRead(context, peer.id)
         while (true) {
             messages = ChatStore.messages(context, peer.id)
-            delay(350)
+            ChatStore.markConversationRead(context, peer.id)
+            delay(300)
         }
     }
 
-    LaunchedEffect(messages.size) {
+    LaunchedEffect(messages.size, imeBottom) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
 
@@ -368,7 +354,14 @@ internal fun ConversationScreen(
         if (isRecording && recordingSeconds >= 120) stopRecording()
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(MessengerBackground)) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MessengerBackground)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth().background(MessengerPanel).padding(horizontal = 10.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -448,27 +441,10 @@ internal fun ConversationScreen(
             if (draft.isNotBlank() && !isRecording) {
                 IconButton(onClick = {
                     val message = draft.trim()
-                    if (isDemoPeer) {
-                        val now = System.currentTimeMillis()
-                        ChatStore.addText(context, "demo-out-$now", peer.id, peer.name, true, message, now)
-                        draft = ""
-                        messages = ChatStore.messages(context, peer.id)
-                        coroutineScope.launch {
-                            delay(650)
-                            ChatStore.addText(
-                                context,
-                                "demo-in-${System.currentTimeMillis()}",
-                                peer.id,
-                                peer.name,
-                                false,
-                                "Test device received your message.",
-                            )
-                            messages = ChatStore.messages(context, peer.id)
-                        }
-                    } else if (FileTransferManager.sendChatText(context, peer.id, peer.name, message)) {
+                    if (FileTransferManager.sendChatText(context, peer.id, peer.name, message)) {
                         draft = ""
                     } else {
-                        Toast.makeText(context, "Message could not be sent", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Message could not be sent. Check that the device is connected.", Toast.LENGTH_SHORT).show()
                     }
                 }) {
                     Icon(Icons.Default.Send, contentDescription = "Send message", tint = MessengerAccent)
@@ -731,3 +707,36 @@ private fun openChatAttachment(context: Context, uri: String, kind: String) {
  
 private fun formatRecordingTime(seconds: Int): String =
     "%02d:%02d".format(seconds / 60, seconds % 60)
+
+
+@Composable
+internal fun IncomingMessagePopup(
+    message: ChatMessage,
+    onOpenConversation: () -> Unit
+) {
+    val preview = when (message.kind) {
+        "voice" -> "Sent you a voice message"
+        "folder" -> "Shared a folder: ${message.attachmentName}"
+        "file" -> "Sent a file: ${message.attachmentName}"
+        else -> message.text
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = Color(0xF01A2630),
+        shape = RoundedCornerShape(16.dp),
+        shadowElevation = 8.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(message.peerName, color = MessengerAccent, fontWeight = FontWeight.SemiBold)
+            Text(preview, color = MessengerText, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onOpenConversation) {
+                    Text("Open conversation", color = MessengerAccent)
+                }
+            }
+        }
+    }
+}
