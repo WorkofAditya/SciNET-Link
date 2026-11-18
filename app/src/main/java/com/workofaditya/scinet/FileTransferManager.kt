@@ -320,7 +320,7 @@ internal object FileTransferManager {
 
     fun sendTextToAll(text: String): Int {
         val connectedPeerIds = PeerNetworkState.peers.keys.toList()
-        return connectedPeerIds.count { peerId -> sendText(peerId, text) }
+        return connectedPeerIds.count { peerId -> sendText(peerId, text, broadcast = true) }
     }
 
     fun sendChatText(context: Context, peerId: String, peerName: String, text: String): Boolean {
@@ -342,7 +342,7 @@ internal object FileTransferManager {
         return sent
     }
 
-    fun sendText(peerId: String, text: String): Boolean {
+    fun sendText(peerId: String, text: String, broadcast: Boolean = false): Boolean {
         val message = text.trim()
         if (message.isEmpty() || message.length > 16000) return false
         val sent = send(
@@ -351,6 +351,7 @@ internal object FileTransferManager {
                 .put("type", "text_message")
                 .put("messageId", UUID.randomUUID().toString())
                 .put("text", message)
+                .put("broadcast", broadcast)
         )
         if (sent) {
             publishMeshActivity("message", PeerNetworkState.localDeviceId, peerId)
@@ -469,17 +470,19 @@ internal object FileTransferManager {
                     val peerName = PeerNetworkState.peers[peerId]?.optString("name")?.ifBlank { "SciNET device" }
                         ?: "SciNET device"
                     val messageId = message.optString("messageId").ifBlank { UUID.randomUUID().toString() }
+                    val isBroadcast = message.optBoolean("broadcast")
                     ChatStore.addText(
                         context = context,
                         id = messageId,
                         peerId = peerId,
-                        peerName = peerName,
+                        peerName = if (isBroadcast) "Broadcast · $peerName" else peerName,
                         outgoing = false,
                         text = text,
                         createdAt = message.optLong("createdAt", System.currentTimeMillis())
                     )
                     if (!MainActivity.isAppVisible) {
-                        showIncomingMessageNotification(context, peerId, peerName, text)
+                        val notificationSender = if (isBroadcast) "Broadcast · $peerName" else peerName
+                        showIncomingMessageNotification(context, peerId, notificationSender, text)
                     }
                 }
             }
