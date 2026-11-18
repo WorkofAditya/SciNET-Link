@@ -18,6 +18,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
@@ -26,6 +29,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,6 +70,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.consume
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,7 +100,9 @@ private data class PeerTarget(val id: String, val name: String, val isSelf: Bool
 
 class MainActivity : ComponentActivity() {
     companion object {
+        const val EXTRA_OPEN_CHAT_PEER_ID = "com.workofaditya.scinet.OPEN_CHAT_PEER_ID"
         @Volatile var isAppVisible: Boolean = false
+        @Volatile var pendingChatPeerId: String? = null
     }
 
     override fun onStart() {
@@ -109,6 +117,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingChatPeerId = intent.getStringExtra(EXTRA_OPEN_CHAT_PEER_ID)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -140,6 +149,12 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingChatPeerId = intent.getStringExtra(EXTRA_OPEN_CHAT_PEER_ID)
+    }
 }
 
 @Composable
@@ -158,6 +173,7 @@ private fun MeshGraphScreen() {
     var activeConversation by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var pendingFolderPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var fakeDevices by remember { mutableStateOf(emptyList<PeerConnectionInfo>()) }
+    var incomingMessages by remember { mutableStateOf(emptyList<ChatMessage>()) }
     val coroutineScope = rememberCoroutineScope()
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -172,28 +188,14 @@ private fun MeshGraphScreen() {
                 FileTransferManager.beginOutgoingToAll(context, uri)
             } else {
                 pendingFilePeer?.let { target ->
-                    if (target.id.startsWith("demo-device-")) {
-                        ChatStore.addAttachment(
-                            context = context,
-                            transferId = "demo-file-${System.currentTimeMillis()}",
-                            peerId = target.id,
-                            peerName = target.name,
-                            outgoing = true,
-                            kind = "file",
-                            fileName = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "Test attachment",
-                            uri = uri.toString(),
-                            status = "completed"
-                        )
-                    } else {
-                        FileTransferManager.beginOutgoing(
-                            context = context,
-                            peerId = target.id,
-                            peerName = target.name,
-                            uri = uri,
-                            asChatMessage = true,
-                            messageKind = "file"
-                        )
-                    }
+                    FileTransferManager.beginOutgoing(
+                        context = context,
+                        peerId = target.id,
+                        peerName = target.name,
+                        uri = uri,
+                        asChatMessage = true,
+                        messageKind = "file"
+                    )
                 }
             }
         }
@@ -216,31 +218,17 @@ private fun MeshGraphScreen() {
                     val archiveUri = withContext(Dispatchers.IO) {
                         FolderArchive.create(context, treeUri)
                     }
-                    if (target.id.startsWith("demo-device-")) {
-                        ChatStore.addAttachment(
+                    val sent = withContext(Dispatchers.IO) {
+                        FileTransferManager.beginOutgoing(
                             context = context,
-                            transferId = "demo-folder-${System.currentTimeMillis()}",
                             peerId = target.id,
                             peerName = target.name,
-                            outgoing = true,
-                            kind = "folder",
-                            fileName = "Shared folder.zip",
-                            uri = archiveUri.toString(),
-                            status = "completed"
+                            uri = archiveUri,
+                            asChatMessage = true,
+                            messageKind = "folder"
                         )
-                    } else {
-                        val sent = withContext(Dispatchers.IO) {
-                            FileTransferManager.beginOutgoing(
-                                context = context,
-                                peerId = target.id,
-                                peerName = target.name,
-                                uri = archiveUri,
-                                asChatMessage = true,
-                                messageKind = "folder"
-                            )
-                        }
-                        if (!sent) throw IllegalStateException("The folder could not be sent")
                     }
+                    if (!sent) throw IllegalStateException("The folder could not be sent")
                 }.onFailure {
                     Toast.makeText(context, "Folder sharing failed: ${it.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
                 }
@@ -261,6 +249,33 @@ private fun MeshGraphScreen() {
             messagePulses = FileTransferManager.messagePulses()
             meshTransferActivities = FileTransferManager.meshTransferActivities()
             delay(40)
+        }
+    }
+
+    LaunchedEffect(activeConversation?.id) {
+        while (true) {
+            activeConversation?.let { ChatStore.markConversationRead(context, it.id) }
+            incomingMessages = ChatStore.unreadMessages(context)
+                .filter { it.peerId != activeConversation?.id }
+            delay(350)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            val peerId = MainActivity.pendingChatPeerId
+            if (!peerId.isNullOrBlank()) {
+                val lastMessage = ChatStore.messages(context, peerId).lastOrNull()
+                val peerRecord = PeerNetworkState.peers[peerId]
+                activeConversation = PeerNetworkState.connectionInfo(peerId) ?: PeerConnectionInfo(
+                    id = peerId,
+                    name = lastMessage?.peerName ?: peerRecord?.optString("name")?.ifBlank { "SciNET device" } ?: "SciNET device",
+                    ipAddress = peerRecord?.optString("host").orEmpty(),
+                    latencyMs = -1L
+                )
+                MainActivity.pendingChatPeerId = null
+            }
+            delay(250)
         }
     }
 
@@ -384,6 +399,31 @@ private fun MeshGraphScreen() {
                 peer = activeConversation!!,
                 onBack = { activeConversation = null }
             )
+        }
+
+        if (incomingMessages.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .fillMaxWidth()
+                    .heightIn(max = 340.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                incomingMessages.forEach { message ->
+                    IncomingMessagePopup(message) {
+                        ChatStore.markConversationRead(context, message.peerId)
+                        activeConversation = PeerNetworkState.connectionInfo(message.peerId) ?: PeerConnectionInfo(
+                            id = message.peerId,
+                            name = message.peerName,
+                            ipAddress = "",
+                            latencyMs = -1L
+                        )
+                    }
+                }
+            }
         }
     }
 
