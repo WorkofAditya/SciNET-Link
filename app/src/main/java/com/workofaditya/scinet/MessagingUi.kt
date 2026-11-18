@@ -11,11 +11,20 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +85,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -128,10 +140,15 @@ internal fun DeviceActionSheet(
         contentColor = MessengerText,
         dragHandle = { BottomSheetDefaults.DragHandle(color = MessengerMuted.copy(alpha = 0.55f)) }
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+        AnimatedVisibility(
+            visible = true,
+            enter = fadeIn(animationSpec = tween(180)) +
+                slideInVertically(animationSpec = tween(240, easing = FastOutSlowInEasing)) { it / 14 }
         ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
                     livePeer.name,
@@ -175,6 +192,7 @@ internal fun DeviceActionSheet(
                     onClick = onOpenMessages
                 )
             }
+            }
         }
     }
 }
@@ -215,6 +233,8 @@ internal fun ConversationScreen(
 ) {
     val context = LocalContext.current
     var messages by remember(peer.id) { mutableStateOf(ChatStore.messages(context, peer.id)) }
+    val knownMessageIds = remember(peer.id) { messages.mapTo(mutableSetOf()) { it.id } }
+    var animatedMessageIds by remember(peer.id) { mutableStateOf(emptySet<String>()) }
     var draft by remember { mutableStateOf("") }
     var isRecording by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
@@ -335,9 +355,24 @@ internal fun ConversationScreen(
     LaunchedEffect(peer.id) {
         ChatStore.markConversationRead(context, peer.id)
         while (true) {
-            messages = ChatStore.messages(context, peer.id)
+            val refreshedMessages = ChatStore.messages(context, peer.id)
+            val newlyAddedIds = refreshedMessages
+                .filter { knownMessageIds.add(it.id) }
+                .map { it.id }
+                .toSet()
+            if (newlyAddedIds.isNotEmpty()) {
+                animatedMessageIds = animatedMessageIds + newlyAddedIds
+            }
+            messages = refreshedMessages
             ChatStore.markConversationRead(context, peer.id)
             delay(300)
+        }
+    }
+
+    LaunchedEffect(animatedMessageIds) {
+        if (animatedMessageIds.isNotEmpty()) {
+            delay(620L)
+            animatedMessageIds = emptySet()
         }
     }
 
@@ -396,12 +431,22 @@ internal fun ConversationScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(messages, key = { it.id }) { message ->
-                    ConversationMessageBubble(
-                        message = message,
-                        onAccept = { message.transferId?.let { FileTransferManager.acceptIncoming(context, it) } },
-                        onDecline = { message.transferId?.let { FileTransferManager.declineIncoming(context, it) } },
-                        onOpen = { message.attachmentUri?.let { openChatAttachment(context, it, message.kind) } }
-                    )
+                    val animateEntry = message.id in animatedMessageIds
+                    AnimatedVisibility(
+                        visible = true,
+                        enter = if (animateEntry) {
+                            fadeIn(animationSpec = tween(170)) +
+                                slideInVertically(animationSpec = tween(230, easing = FastOutSlowInEasing)) { it / 7 } +
+                                scaleIn(animationSpec = tween(230, easing = FastOutSlowInEasing), initialScale = 0.975f)
+                        } else EnterTransition.None
+                    ) {
+                        ConversationMessageBubble(
+                            message = message,
+                            onAccept = { message.transferId?.let { FileTransferManager.acceptIncoming(context, it) } },
+                            onDecline = { message.transferId?.let { FileTransferManager.declineIncoming(context, it) } },
+                            onOpen = { message.attachmentUri?.let { openChatAttachment(context, it, message.kind) } }
+                        )
+                    }
                 }
             }
         }
@@ -416,7 +461,10 @@ internal fun ConversationScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Recording voice message", color = Color(0xFFE28B83), style = MaterialTheme.typography.labelMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    RecordingWaveform()
+                    Text("Recording voice message", color = Color(0xFFE28B83), style = MaterialTheme.typography.labelMedium)
+                }
                 Text(formatRecordingTime(recordingSeconds), color = MessengerMuted, style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -468,6 +516,31 @@ internal fun ConversationScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RecordingWaveform() {
+    val transition = rememberInfiniteTransition(label = "recording-waveform")
+    val first by transition.animateFloat(0.25f, 0.95f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "wave-1")
+    val second by transition.animateFloat(0.45f, 1.0f, infiniteRepeatable(tween(510), RepeatMode.Reverse), label = "wave-2")
+    val third by transition.animateFloat(0.20f, 0.78f, infiniteRepeatable(tween(390), RepeatMode.Reverse), label = "wave-3")
+    val fourth by transition.animateFloat(0.35f, 0.90f, infiniteRepeatable(tween(470), RepeatMode.Reverse), label = "wave-4")
+    val fifth by transition.animateFloat(0.18f, 0.68f, infiniteRepeatable(tween(440), RepeatMode.Reverse), label = "wave-5")
+
+    Canvas(modifier = Modifier.size(width = 28.dp, height = 18.dp)) {
+        val levels = listOf(first, second, third, fourth, fifth)
+        val barWidth = 3.dp.toPx()
+        val step = 6.dp.toPx()
+        levels.forEachIndexed { index, level ->
+            val barHeight = size.height * (0.22f + level * 0.78f)
+            drawRoundRect(
+                color = Color(0xFFE28B83).copy(alpha = 0.82f),
+                topLeft = Offset(index * step, (size.height - barHeight) / 2f),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(barWidth / 2f)
+            )
         }
     }
 }
@@ -714,27 +787,53 @@ internal fun IncomingMessagePopup(
     onOpenConversation: () -> Unit
 ) {
     val preview = when (message.kind) {
-        "voice" -> "Sent you a voice message"
-        "folder" -> "Shared a folder: ${message.attachmentName}"
-        "file" -> "Sent a file: ${message.attachmentName}"
+        "voice" -> "Voice message"
+        "folder" -> "Folder · ${message.attachmentName}"
+        "file" -> "File · ${message.attachmentName}"
         else -> message.text
     }
+
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = Color(0xF01A2630),
-        shape = RoundedCornerShape(16.dp),
-        shadowElevation = 8.dp
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(15.dp))
+            .clickable(onClick = onOpenConversation),
+        color = Color(0xF018222B),
+        shape = RoundedCornerShape(15.dp),
+        shadowElevation = 10.dp
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            Text(message.peerName, color = MessengerAccent, fontWeight = FontWeight.SemiBold)
-            Text(preview, color = MessengerText, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onOpenConversation) {
-                    Text("Open conversation", color = MessengerAccent)
-                }
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MessengerAccent)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    message.peerName,
+                    color = MessengerAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    preview,
+                    color = MessengerText,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
