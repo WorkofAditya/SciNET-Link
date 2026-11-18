@@ -556,6 +556,15 @@ private fun ConversationMessageBubble(
     val bubbleColor = if (message.outgoing) Color(0xFF17332F) else MessengerPanel
 
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = alignment) {
+        if (message.peerName.startsWith("Broadcast ·")) {
+            Text(
+                "BROADCAST",
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                color = MessengerAccent,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
         Surface(
             modifier = Modifier.fillMaxWidth(0.84f).animateContentSize(),
             color = bubbleColor,
