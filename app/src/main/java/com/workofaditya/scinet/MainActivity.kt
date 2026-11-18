@@ -720,7 +720,7 @@ private fun MeshGraph(
                             currentSelfId, currentDraggedNodePositions
                         )[id] ?: return@detectDragGestures
                         val edge = 28.dp.toPx()
-                        draggedNodePositions = draggedNodePositions + (
+                        draggedNodePositions = currentDraggedNodePositions + (
                             id to Offset(
                                 (point.x + dragAmount.x).coerceIn(edge, size.width.toFloat() - edge),
                                 (point.y + dragAmount.y).coerceIn(edge, size.height.toFloat() - edge)
