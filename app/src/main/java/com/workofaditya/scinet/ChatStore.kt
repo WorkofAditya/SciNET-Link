@@ -49,6 +49,25 @@ internal object ChatStore {
 
     fun messages(context: Context, peerId: String): List<ChatMessage> {
         if (peerId.isBlank()) return emptyList()
+        return queryMessages(context, "peer_id = ?", arrayOf(peerId))
+    }
+
+    fun unreadMessages(context: Context): List<ChatMessage> =
+        queryMessages(context, "outgoing = 0 AND is_read = 0", emptyArray())
+
+    fun markConversationRead(context: Context, peerId: String) {
+        if (peerId.isBlank()) return
+        val values = ContentValues().apply { put("is_read", 1) }
+        database(context).writableDatabase.update(
+            "messages", values, "peer_id = ? AND outgoing = 0 AND is_read = 0", arrayOf(peerId)
+        )
+    }
+
+    private fun queryMessages(
+        context: Context,
+        selection: String,
+        selectionArgs: Array<String>
+    ): List<ChatMessage> {
         val result = ArrayList<ChatMessage>()
         database(context).readableDatabase.query(
             "messages",
@@ -56,8 +75,8 @@ internal object ChatStore {
                 "id", "peer_id", "peer_name", "outgoing", "kind", "text",
                 "attachment_name", "attachment_uri", "transfer_id", "status", "created_at"
             ),
-            "peer_id = ?",
-            arrayOf(peerId),
+            selection,
+            selectionArgs,
             null,
             null,
             "created_at ASC, id ASC"
@@ -102,6 +121,7 @@ internal object ChatStore {
             putNull("attachment_uri")
             putNull("transfer_id")
             put("status", if (outgoing) "sent" else "received")
+            put("is_read", if (outgoing) 1 else 0)
             put("created_at", createdAt)
         }
         database(context).writableDatabase.insertWithOnConflict(
@@ -133,6 +153,7 @@ internal object ChatStore {
             if (uri == null) putNull("attachment_uri") else put("attachment_uri", uri)
             put("transfer_id", transferId)
             put("status", status)
+            put("is_read", if (outgoing) 1 else 0)
             put("created_at", System.currentTimeMillis())
         }
         database(context).writableDatabase.insertWithOnConflict(
@@ -174,7 +195,7 @@ internal object ChatStore {
     }
 
     private class ChatDatabase(context: Context) :
-        SQLiteOpenHelper(context, DATABASE_NAME, null, 1) {
+        SQLiteOpenHelper(context, DATABASE_NAME, null, 2) {
 
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
@@ -190,6 +211,7 @@ internal object ChatStore {
                     attachment_uri TEXT,
                     transfer_id TEXT,
                     status TEXT NOT NULL,
+                    is_read INTEGER NOT NULL DEFAULT 1,
                     created_at INTEGER NOT NULL
                 )
                 """.trimIndent()
@@ -198,6 +220,10 @@ internal object ChatStore {
             db.execSQL("CREATE UNIQUE INDEX messages_transfer ON messages(transfer_id) WHERE transfer_id IS NOT NULL")
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN is_read INTEGER NOT NULL DEFAULT 1")
+            }
+        }
     }
 }
