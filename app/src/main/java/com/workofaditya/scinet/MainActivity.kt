@@ -679,6 +679,9 @@ private fun MeshGraph(
     val currentOnPeerLongPress by rememberUpdatedState(onPeerLongPress)
     val currentOnSelfLongPress by rememberUpdatedState(onSelfLongPress)
     val currentOnSelfDoubleTap by rememberUpdatedState(onSelfDoubleTap)
+    var draggedNodePositions by remember { mutableStateOf(emptyMap<String, Offset>()) }
+    val currentDraggedNodePositions by rememberUpdatedState(draggedNodePositions)
+    var draggedNodeId by remember { mutableStateOf<String?>(null) }
     val hasAnimations = true
     var animationTime by remember { mutableStateOf(System.currentTimeMillis()) }
 
@@ -694,13 +697,48 @@ private fun MeshGraph(
     Canvas(
         modifier = Modifier
             .fillMaxSize()
+            .pointerInput(currentNodes, currentSelfId) {
+                detectDragGestures(
+                    onDragStart = { position ->
+                        val target = findNodeAt(
+                            position.x, position.y, currentNodes, currentSelfId,
+                            size.width.toFloat(), size.height.toFloat(),
+                            currentLabelSize, currentPeerRadius, currentLabelOffset,
+                            currentDraggedNodePositions
+                        )
+                        draggedNodeId = target?.takeUnless { it.isSelf }?.id
+                    },
+                    onDrag = { change, dragAmount ->
+                        val id = draggedNodeId ?: return@detectDragGestures
+                        change.consume()
+                        val graphNodes = currentNodes
+                            .filter { it.optString("id").isNotBlank() && (it.optString("id") == currentSelfId || it.optBoolean("self") || it.optBoolean("connected")) }
+                            .distinctBy { it.optString("id") }
+                            .sortedBy { it.optString("id") }
+                        val point = graphNodePositions(
+                            graphNodes, size.width.toFloat(), size.height.toFloat(),
+                            currentSelfId, currentDraggedNodePositions
+                        )[id] ?: return@detectDragGestures
+                        val edge = 28.dp.toPx()
+                        draggedNodePositions = draggedNodePositions + (
+                            id to Offset(
+                                (point.x + dragAmount.x).coerceIn(edge, size.width.toFloat() - edge),
+                                (point.y + dragAmount.y).coerceIn(edge, size.height.toFloat() - edge)
+                            )
+                        )
+                    },
+                    onDragEnd = { draggedNodeId = null },
+                    onDragCancel = { draggedNodeId = null }
+                )
+            }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onDoubleTap = { position ->
                         findNodeAt(
                             position.x, position.y, currentNodes, currentSelfId,
                             size.width.toFloat(), size.height.toFloat(),
-                            currentLabelSize, currentPeerRadius, currentLabelOffset
+                            currentLabelSize, currentPeerRadius, currentLabelOffset,
+                            currentDraggedNodePositions
                         )?.let { target ->
                             if (target.isSelf) currentOnSelfDoubleTap() else currentOnPeerTap(target)
                         }
@@ -709,14 +747,16 @@ private fun MeshGraph(
                         findNodeAt(
                             position.x, position.y, currentNodes, currentSelfId,
                             size.width.toFloat(), size.height.toFloat(),
-                            currentLabelSize, currentPeerRadius, currentLabelOffset
+                            currentLabelSize, currentPeerRadius, currentLabelOffset,
+                            currentDraggedNodePositions
                         )?.let(currentOnPeerTap)
                     },
                     onLongPress = { position ->
                         findNodeAt(
                             position.x, position.y, currentNodes, currentSelfId,
                             size.width.toFloat(), size.height.toFloat(),
-                            currentLabelSize, currentPeerRadius, currentLabelOffset
+                            currentLabelSize, currentPeerRadius, currentLabelOffset,
+                            currentDraggedNodePositions
                         )?.let { target ->
                             if (target.isSelf) currentOnSelfLongPress() else currentOnPeerLongPress(target)
                         }
@@ -728,7 +768,7 @@ private fun MeshGraph(
             .filter { it.optString("id").isNotBlank() && (it.optString("id") == selfId || it.optBoolean("self") || it.optBoolean("connected")) }
             .distinctBy { it.optString("id") }
             .sortedBy { it.optString("id") }
-        val positions = graphNodePositions(connectedNodes, size.width, size.height)
+        val positions = graphNodePositions(connectedNodes, size.width, size.height, selfId, draggedNodePositions)
         val connectedIds = connectedNodes.map { it.optString("id") }
 
         // Three devices form an actual triangle. More devices are distributed
@@ -888,22 +928,30 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMessageFlash(
 private fun graphNodePositions(
     nodes: List<JSONObject>,
     width: Float,
-    height: Float
+    height: Float,
+    selfId: String,
+    manualPositions: Map<String, Offset> = emptyMap()
 ): Map<String, Offset> {
-    val centerX = width / 2f
-    val centerY = height / 2f
+    val center = Offset(width / 2f, height / 2f)
     val maxRadius = minOf(width, height) * 0.36f
     val positions = HashMap<String, Offset>()
-    val count = nodes.size
-    if (count == 0) return positions
-    if (count == 1) {
-        positions[nodes[0].optString("id")] = Offset(centerX, centerY)
-        return positions
+    if (nodes.isEmpty()) return positions
+
+    val localId = selfId.ifBlank {
+        nodes.firstOrNull { it.optBoolean("self") }?.optString("id").orEmpty()
+    }
+    nodes.firstOrNull { it.optString("id") == localId || it.optBoolean("self") }?.let {
+        positions[it.optString("id")] = center
     }
 
-    val ringCount = if (count <= 8) 1 else kotlin.math.ceil(count / 8.0).toInt()
-    val baseCount = count / ringCount
-    val extra = count % ringCount
+    val peers = nodes
+        .filter { it.optString("id") != localId && !it.optBoolean("self") }
+        .sortedBy { it.optString("id") }
+    if (peers.isEmpty()) return positions
+
+    val ringCount = kotlin.math.ceil(peers.size / 8.0).toInt().coerceAtLeast(1)
+    val baseCount = peers.size / ringCount
+    val extra = peers.size % ringCount
     var index = 0
     for (ring in 0 until ringCount) {
         val ringSize = baseCount + if (ring < extra) 1 else 0
@@ -912,10 +960,12 @@ private fun graphNodePositions(
         }
         for (slot in 0 until ringSize) {
             val angle = -PI / 2.0 + (2.0 * PI * slot / ringSize) + (ring * PI / ringCount)
-            positions[nodes[index].optString("id")] = Offset(
-                centerX + cos(angle).toFloat() * radius,
-                centerY + sin(angle).toFloat() * radius
+            val id = peers[index].optString("id")
+            val automatic = Offset(
+                center.x + cos(angle).toFloat() * radius,
+                center.y + sin(angle).toFloat() * radius
             )
+            positions[id] = manualPositions[id] ?: automatic
             index++
         }
     }
@@ -931,13 +981,14 @@ private fun findNodeAt(
     height: Float,
     labelSize: Float,
     peerRadius: Float,
-    labelOffset: Float
+    labelOffset: Float,
+    manualPositions: Map<String, Offset> = emptyMap()
 ): PeerTarget? {
     val connectedNodes = nodes
         .filter { it.optString("id").isNotBlank() && (it.optString("id") == selfId || it.optBoolean("self") || it.optBoolean("connected")) }
         .distinctBy { it.optString("id") }
         .sortedBy { it.optString("id") }
-    val positions = graphNodePositions(connectedNodes, width, height)
+    val positions = graphNodePositions(connectedNodes, width, height, selfId, manualPositions)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = labelSize }
 
     val selfNode = nodes.firstOrNull { it.optString("id") == selfId || it.optBoolean("self") }
@@ -956,7 +1007,7 @@ private fun findNodeAt(
     }
 
     return connectedNodes.firstOrNull { node ->
-        if (node.optString("id") == selfId || !node.optBoolean("connected")) return@firstOrNull false
+        if (node.optString("id") == selfId || node.optBoolean("self") || !node.optBoolean("connected")) return@firstOrNull false
         val point = positions[node.optString("id")] ?: return@firstOrNull false
         val name = node.optString("name").ifBlank { "SciNET node" }.take(22)
         val halfWidth = paint.measureText(name) / 2f + 9f
