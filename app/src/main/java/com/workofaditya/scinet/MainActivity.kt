@@ -958,7 +958,14 @@ private fun graphNodePositions(
             maxRadius * (0.42f + 0.58f * (ring.toFloat() / (ringCount - 1).toFloat()))
         }
         for (slot in 0 until ringSize) {
-            val angle = -PI / 2.0 + (2.0 * PI * slot / ringSize) + (ring * PI / ringCount)
+            val angle = if (ringSize == 2) {
+                // Avoid placing two peers on opposite ends of one diameter.
+                // That makes the peer-to-peer edge overlap both local links
+                // and visually collapses a three-node mesh into a straight line.
+                -3.0 * PI / 4.0 + (PI / 2.0 * slot) + (ring * PI / ringCount)
+            } else {
+                -PI / 2.0 + (2.0 * PI * slot / ringSize) + (ring * PI / ringCount)
+            }
             val id = peers[index].optString("id")
             val automatic = Offset(
                 center.x + cos(angle).toFloat() * radius,
