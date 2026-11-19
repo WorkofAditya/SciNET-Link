@@ -96,7 +96,7 @@ internal object RadioManager {
                 .order(ByteOrder.BIG_ENDIAN)
                 .putInt(MAGIC)
                 .put(if (broadcast) 1.toByte() else 0.toByte())
-                .put(ttl.coerceIn(0, 12).toByte())
+                .put(ttl.coerceIn(0, BROADCAST_TTL).toByte())
                 .putLong(sequence)
                 .put(source.size.toByte())
                 .put(source)
@@ -371,7 +371,6 @@ internal object RadioManager {
         val sourceId = PeerNetworkState.localDeviceId
         if (sourceId.isBlank() || pcm.isEmpty()) return
         val next = sequence.incrementAndGet()
-        lastSequences[sourceId] = next
         val packet = AudioPacket(
             broadcast = targetPeerId == null,
             ttl = if (targetPeerId == null) BROADCAST_TTL else 0,
