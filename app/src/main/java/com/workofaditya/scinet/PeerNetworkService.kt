@@ -212,11 +212,11 @@ internal object PeerNetworkState {
         val updatedAt = event.optLong("updatedAt", System.currentTimeMillis())
         val previous = reportedRadioLinks[key]
         if (previous != null && previous.optLong("updatedAt") > updatedAt) return
-        if (event.optBoolean("active")) {
-            reportedRadioLinks[key] = JSONObject(event.toString()).put("updatedAt", updatedAt)
-        } else {
-            reportedRadioLinks.remove(key)
-        }
+        val now = System.currentTimeMillis()
+        reportedRadioLinks.entries.removeIf { now - it.value.optLong("updatedAt") > 120_000L }
+        reportedRadioLinks[key] = JSONObject(event.toString())
+            .put("active", event.optBoolean("active"))
+            .put("updatedAt", updatedAt)
     }
 
     fun sendPeerMessage(peerId: String, message: String): Boolean =
@@ -1293,6 +1293,7 @@ class PeerNetworkService : Service() {
         queuedServiceNames.clear()
         resolutionAttempts.clear()
         resolvingService.set(false)
+        RadioManager.onNetworkServiceDestroyed()
         sockets.values.forEach { it.close(1001, "SciNET node stopped") }
         connectionJobs.values.forEach { it.cancel() }
         runCatching { httpServer?.stop(250, 1000) }
