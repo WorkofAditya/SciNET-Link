@@ -61,7 +61,7 @@ internal object RadioManager {
 
     private val sessionLock = Any()
     private val playbackLock = Any()
-    private var activeTargetId: String? = null
+    @Volatile private var activeTargetId: String? = null
     private var captureJob: Job? = null
     private var linkRefreshJob: Job? = null
     private var receiveMonitorJob: Job? = null
@@ -122,9 +122,9 @@ internal object RadioManager {
         radioModeEnabled = enabled
         if (!enabled) {
             stateFlow.value.incomingRequestPeerId?.let(::rejectIncomingRequest)
-            stateFlow.value.waitingPeerId?.let { sendControl(it, "reject") }
-            stateFlow.update { it.copy(waitingPeerId = null, incomingRequestPeerId = null) }
+            cancelPendingRequest()
             stopSession(notifyRemote = true)
+            stateFlow.update { it.copy(waitingPeerId = null, incomingRequestPeerId = null) }
         }
     }
 
@@ -134,13 +134,14 @@ internal object RadioManager {
             stopSession(notifyRemote = false)
             return true
         }
-        if (stateFlow.value.activePeerId != null || stateFlow.value.waitingPeerId != null) return false
+        if (stateFlow.value.activePeerId != null || stateFlow.value.waitingPeerId != null || stateFlow.value.incomingRequestPeerId != null) return false
+        if (PeerNetworkState.radioCapablePeerIds().isEmpty()) return false
         return startAudioSession(targetPeerId = null)
     }
 
     fun requestConversation(peerId: String): Boolean {
-        if (!radioModeEnabled || peerId.isBlank()) return false
-        if (activeTargetId != null || stateFlow.value.waitingPeerId != null) return false
+        if (!radioModeEnabled || peerId.isBlank() || !PeerNetworkState.isRadioCapable(peerId)) return false
+        if (activeTargetId != null || stateFlow.value.waitingPeerId != null || stateFlow.value.incomingRequestPeerId != null) return false
         if (!sendControl(peerId, "request")) return false
         stateFlow.update { it.copy(waitingPeerId = peerId, incomingRequestPeerId = null) }
         return true
@@ -169,7 +170,15 @@ internal object RadioManager {
     }
 
     fun stopCurrentSession() {
+        cancelPendingRequest()
+        stateFlow.value.incomingRequestPeerId?.let(::rejectIncomingRequest)
         stopSession(notifyRemote = true)
+    }
+
+    private fun cancelPendingRequest() {
+        val waitingPeerId = stateFlow.value.waitingPeerId ?: return
+        sendControl(waitingPeerId, "cancel")
+        stateFlow.update { it.copy(waitingPeerId = null) }
     }
 
     fun onPeerDisconnected(peerId: String) {
@@ -191,7 +200,7 @@ internal object RadioManager {
         when (message.optString("action")) {
             "request" -> {
                 val state = stateFlow.value
-                if (!radioModeEnabled || activeTargetId != null ||
+                if (!radioModeEnabled || !PeerNetworkState.isRadioCapable(peerId) || activeTargetId != null ||
                     state.waitingPeerId != null || state.incomingRequestPeerId != null
                 ) {
                     sendControl(peerId, "reject")
@@ -208,6 +217,11 @@ internal object RadioManager {
             "reject" -> {
                 stateFlow.update {
                     if (it.waitingPeerId == peerId) it.copy(waitingPeerId = null) else it
+                }
+            }
+            "cancel" -> {
+                stateFlow.update {
+                    if (it.incomingRequestPeerId == peerId) it.copy(incomingRequestPeerId = null) else it
                 }
             }
             "end" -> {
@@ -445,7 +459,7 @@ internal object RadioManager {
         linkRefreshJob = scope.launch {
             while (isActive && activeTargetId == targetPeerId) {
                 if (targetPeerId == null) {
-                    PeerNetworkState.peers.keys.forEach { peerId ->
+                    PeerNetworkState.radioCapablePeerIds().forEach { peerId ->
                         PeerNetworkState.publishRadioLinkState(PeerNetworkState.localDeviceId, peerId, true, "broadcast")
                     }
                 } else {
@@ -465,7 +479,7 @@ internal object RadioManager {
                     PeerNetworkState.localDeviceId, target, false, "conversation"
                 )
             } else if (stateFlow.value.broadcasting) {
-                PeerNetworkState.peers.keys.forEach { peerId ->
+                PeerNetworkState.radioCapablePeerIds().forEach { peerId ->
                     PeerNetworkState.publishRadioLinkState(
                         PeerNetworkState.localDeviceId, peerId, false, "broadcast"
                     )
