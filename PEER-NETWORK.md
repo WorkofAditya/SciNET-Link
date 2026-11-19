@@ -1,6 +1,6 @@
-# SciNET Peer Mesh Protocol
+# SciNET Link Link Peer Mesh Protocol
 
-SciNET is a local-network peer mesh. Every running Android installation is both a server and a client. Peers discover one another over mDNS and open a direct WebSocket for mesh control. File contents use a separate direct HTTP binary channel.
+SciNET Link is a local-network peer mesh. Every running Android installation is both a server and a client. Peers discover one another over mDNS and open a direct WebSocket for mesh control. File contents use a separate direct HTTP binary channel.
 
 ## Current capabilities
 
@@ -13,7 +13,7 @@ SciNET is a local-network peer mesh. Every running Android installation is both 
 - Per-transfer progress, pause, resume and cancel controls on both devices.
 - Incoming text-message popup in the Android client, with clipboard copy.
 
-SciNET does not route file payloads through another peer. A device shown in the graph is interactive only while it has a direct active connection.
+SciNET Link does not route file payloads through another peer. A device shown in the graph is interactive only while it has a direct active connection.
 
 ## Discovery and connection
 
@@ -45,9 +45,9 @@ The sender keeps the selected document URI and serves requested ranges from its 
 | --- | --- | --- |
 | GET | `/api/transfers/{transferId}/chunk?offset={bytes}&length={bytes}` | Read one raw binary chunk from the sender |
 
-The receiver sends `X-SciNET-From` with its device ID. The server accepts a chunk request only from a private-LAN address belonging to a directly connected peer and only for an accepted outgoing transfer.
+The receiver sends `X-SciNET Link-From` with its device ID. The server accepts a chunk request only from a private-LAN address belonging to a directly connected peer and only for an accepted outgoing transfer.
 
-Chunks are currently 1 MiB (maximum accepted request: 2 MiB). Data is transferred as `application/octet-stream`, not Base64. The receiver writes each acknowledged chunk to a temporary partial file, updates both progress bars over the WebSocket, and publishes the completed file to `Downloads/SciNET` on Android 10 and newer. On Android 8 and 9, it uses the app-specific external Downloads/SciNET folder.
+Chunks are currently 1 MiB (maximum accepted request: 2 MiB). Data is transferred as `application/octet-stream`, not Base64. The receiver writes each acknowledged chunk to a temporary partial file, updates both progress bars over the WebSocket, and publishes the completed file to `Downloads/SciNET Link` on Android 10 and newer. On Android 8 and 9, it uses the app-specific external Downloads/SciNET Link folder.
 
 Pausing stops new chunk requests after any in-flight chunk finishes. Resuming continues from the receiver's saved byte offset. Cancel removes the receiver's partial file and stops the transfer on both devices. Transfers are limited to 50 GiB per file.
 
@@ -62,4 +62,4 @@ Pausing stops new chunk requests after any in-flight chunk finishes. Resuming co
 
 ## Security and network constraints
 
-Automatic discovery and file transfer are intended for a trusted local LAN. Guest Wi-Fi isolation, VLAN boundaries, VPN routing or multicast filtering can prevent discovery. HTTP file chunks and WebSocket control traffic are not end-to-end encrypted, and the current peer identity exchange is not cryptographic authentication. Do not port-forward port 8765 or expose SciNET to the public internet.
+Automatic discovery and file transfer are intended for a trusted local LAN. Guest Wi-Fi isolation, VLAN boundaries, VPN routing or multicast filtering can prevent discovery. HTTP file chunks and WebSocket control traffic are not end-to-end encrypted, and the current peer identity exchange is not cryptographic authentication. Do not port-forward port 8765 or expose SciNET Link to the public internet.
