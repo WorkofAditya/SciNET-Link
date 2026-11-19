@@ -179,6 +179,7 @@ internal object FileTransferManager {
     }
 
     fun beginOutgoingToAll(context: Context, uri: Uri): Int {
+        if (RadioManager.radioModeEnabled) return 0
         val connectedPeers = PeerNetworkState.peers.entries
             .map { it.key to it.value.optString("name").ifBlank { "SciNET device" } }
             .filter { it.first.isNotBlank() }
@@ -196,6 +197,7 @@ internal object FileTransferManager {
         asChatMessage: Boolean = false,
         messageKind: String = "file"
     ): Boolean {
+        if (RadioManager.radioModeEnabled) return false
         val resolver = context.contentResolver
         var fileName = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "file" } ?: "file"
         var size = -1L
@@ -364,6 +366,10 @@ internal object FileTransferManager {
         val transferId = message.optString("transferId")
         when (type) {
             "file_offer" -> {
+                if (RadioManager.radioModeEnabled) {
+                    send(peerId, JSONObject().put("type", "file_reject").put("transferId", transferId))
+                    return
+                }
                 val id = transferId.takeIf { it.matches(Regex("[A-Za-z0-9-]{8,64}")) } ?: return
                 val size = message.optLong("totalBytes", -1L)
                 if (size < 0L || size > MAX_FILE_SIZE) {
