@@ -1,0 +1,519 @@
+package com.workofaditya.scinet
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.os.Process
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+
+internal data class RadioUiState(
+    val broadcasting: Boolean = false,
+    val activePeerId: String? = null,
+    val waitingPeerId: String? = null,
+    val incomingRequestPeerId: String? = null,
+    val receivingBroadcastFrom: String? = null
+)
+
+/**
+ * Low-latency, local-network voice transport.
+ *
+ * Audio is sent as 16 kHz mono PCM in small WebSocket binary frames. Broadcast
+ * frames carry a source and sequence number so they can be relayed through the
+ * mesh without looping forever. One-to-one frames are never relayed.
+ */
+internal object RadioManager {
+    private const val SAMPLE_RATE = 16_000
+    private const val FRAME_BYTES = 640 // 20 ms of mono PCM16 at 16 kHz.
+    private const val MAGIC = 0x534E5241 // "SNRA"
+    private const val BROADCAST_TTL = 6
+    private const val RECEIVE_TIMEOUT_MS = 1_600L
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sequence = AtomicLong(0L)
+    private val lastSequences = ConcurrentHashMap<String, Long>()
+    private val stateFlow = MutableStateFlow(RadioUiState())
+    val state: StateFlow<RadioUiState> = stateFlow
+
+    @Volatile private var appContext: Context? = null
+    @Volatile var radioModeEnabled: Boolean = false
+        private set
+
+    private val sessionLock = Any()
+    private val playbackLock = Any()
+    private var activeTargetId: String? = null
+    private var captureJob: Job? = null
+    private var linkRefreshJob: Job? = null
+    private var receiveMonitorJob: Job? = null
+    private var recorder: AudioRecord? = null
+    private var player: AudioTrack? = null
+    private var echoCanceler: AcousticEchoCanceler? = null
+    private var audioManager: AudioManager? = null
+    private var previousAudioMode = AudioManager.MODE_NORMAL
+    private var previousSpeakerphone = false
+    private var audioRouteConfigured = false
+    @Volatile private var lastBroadcastAt = 0L
+    @Volatile private var lastBroadcastSource: String? = null
+
+    private data class AudioPacket(
+        val broadcast: Boolean,
+        val ttl: Int,
+        val sequence: Long,
+        val sourceId: String,
+        val targetId: String,
+        val pcm: ByteArray
+    ) {
+        fun encode(): ByteArray {
+            val source = sourceId.toByteArray(Charsets.UTF_8)
+            val target = targetId.toByteArray(Charsets.UTF_8)
+            if (source.isEmpty() || source.size > 64 || target.size > 64) return ByteArray(0)
+            return ByteBuffer.allocate(4 + 1 + 1 + 8 + 1 + source.size + 1 + target.size + pcm.size)
+                .order(ByteOrder.BIG_ENDIAN)
+                .putInt(MAGIC)
+                .put(if (broadcast) 1.toByte() else 0.toByte())
+                .put(ttl.coerceIn(0, 12).toByte())
+                .putLong(sequence)
+                .put(source.size.toByte())
+                .put(source)
+                .put(target.size.toByte())
+                .put(target)
+                .put(pcm)
+                .array()
+        }
+    }
+
+    fun initialize(context: Context) {
+        appContext = context.applicationContext
+        if (receiveMonitorJob?.isActive == true) return
+        receiveMonitorJob = scope.launch {
+            while (isActive) {
+                if (lastBroadcastAt > 0L && System.currentTimeMillis() - lastBroadcastAt > RECEIVE_TIMEOUT_MS) {
+                    lastBroadcastAt = 0L
+                    lastBroadcastSource = null
+                    stateFlow.update { it.copy(receivingBroadcastFrom = null) }
+                    if (activeTargetId == null) releasePlaybackOnly()
+                }
+                delay(250L)
+            }
+        }
+    }
+
+    fun setRadioMode(enabled: Boolean) {
+        radioModeEnabled = enabled
+        if (!enabled) {
+            stateFlow.value.incomingRequestPeerId?.let(::rejectIncomingRequest)
+            stateFlow.value.waitingPeerId?.let { sendControl(it, "reject") }
+            stateFlow.update { it.copy(waitingPeerId = null, incomingRequestPeerId = null) }
+            stopSession(notifyRemote = true)
+        }
+    }
+
+    fun toggleBroadcast(): Boolean {
+        if (!radioModeEnabled) return false
+        if (stateFlow.value.broadcasting) {
+            stopSession(notifyRemote = false)
+            return true
+        }
+        if (stateFlow.value.activePeerId != null || stateFlow.value.waitingPeerId != null) return false
+        return startAudioSession(targetPeerId = null)
+    }
+
+    fun requestConversation(peerId: String): Boolean {
+        if (!radioModeEnabled || peerId.isBlank()) return false
+        if (activeTargetId != null || stateFlow.value.waitingPeerId != null) return false
+        if (!sendControl(peerId, "request")) return false
+        stateFlow.update { it.copy(waitingPeerId = peerId, incomingRequestPeerId = null) }
+        return true
+    }
+
+    fun acceptIncomingRequest(peerId: String): Boolean {
+        if (stateFlow.value.incomingRequestPeerId != peerId || !radioModeEnabled) return false
+        if (!startAudioSession(peerId)) {
+            sendControl(peerId, "reject")
+            stateFlow.update { it.copy(incomingRequestPeerId = null) }
+            return false
+        }
+        stateFlow.update { it.copy(incomingRequestPeerId = null) }
+        if (!sendControl(peerId, "accept")) {
+            stopSession(notifyRemote = false)
+            return false
+        }
+        return true
+    }
+
+    fun rejectIncomingRequest(peerId: String) {
+        if (peerId.isNotBlank()) sendControl(peerId, "reject")
+        stateFlow.update {
+            if (it.incomingRequestPeerId == peerId) it.copy(incomingRequestPeerId = null) else it
+        }
+    }
+
+    fun stopCurrentSession() {
+        stopSession(notifyRemote = true)
+    }
+
+    fun onPeerDisconnected(peerId: String) {
+        if (activeTargetId == peerId ||
+            stateFlow.value.waitingPeerId == peerId ||
+            stateFlow.value.incomingRequestPeerId == peerId
+        ) {
+            stopSession(notifyRemote = false)
+            stateFlow.update {
+                it.copy(
+                    waitingPeerId = if (it.waitingPeerId == peerId) null else it.waitingPeerId,
+                    incomingRequestPeerId = if (it.incomingRequestPeerId == peerId) null else it.incomingRequestPeerId
+                )
+            }
+        }
+    }
+
+    fun handleControl(peerId: String, message: JSONObject) {
+        when (message.optString("action")) {
+            "request" -> {
+                val state = stateFlow.value
+                if (!radioModeEnabled || activeTargetId != null ||
+                    state.waitingPeerId != null || state.incomingRequestPeerId != null
+                ) {
+                    sendControl(peerId, "reject")
+                } else {
+                    stateFlow.update { it.copy(incomingRequestPeerId = peerId) }
+                }
+            }
+            "accept" -> {
+                if (stateFlow.value.waitingPeerId == peerId) {
+                    stateFlow.update { it.copy(waitingPeerId = null) }
+                    if (!startAudioSession(peerId)) sendControl(peerId, "end")
+                }
+            }
+            "reject" -> {
+                stateFlow.update {
+                    if (it.waitingPeerId == peerId) it.copy(waitingPeerId = null) else it
+                }
+            }
+            "end" -> {
+                if (activeTargetId == peerId) stopSession(notifyRemote = false)
+            }
+        }
+    }
+
+    private fun sendControl(peerId: String, action: String): Boolean =
+        PeerNetworkState.sendPeerMessage(
+            peerId,
+            JSONObject()
+                .put("type", "radio_control")
+                .put("action", action)
+                .put("sessionId", sessionId(peerId))
+                .toString()
+        )
+
+    private fun sessionId(peerId: String): String =
+        listOf(PeerNetworkState.localDeviceId, peerId).sorted().joinToString(":")
+
+    private fun startAudioSession(targetPeerId: String?): Boolean {
+        val context = appContext ?: return false
+        synchronized(sessionLock) {
+            if (targetPeerId == null && PeerNetworkState.peers.isEmpty()) return false
+            releaseAudioResourcesLocked()
+
+            val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            audioManager = manager
+            previousAudioMode = manager.mode
+            previousSpeakerphone = manager.isSpeakerphoneOn
+            manager.mode = AudioManager.MODE_IN_COMMUNICATION
+            manager.isSpeakerphoneOn = true
+            audioRouteConfigured = true
+
+            val format = AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(SAMPLE_RATE)
+                .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                .build()
+            val outputFormat = AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(SAMPLE_RATE)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .build()
+
+            val recordBuffer = AudioRecord.getMinBufferSize(
+                SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(FRAME_BYTES * 4)
+            val trackBuffer = AudioTrack.getMinBufferSize(
+                SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(FRAME_BYTES * 8)
+
+            val newRecorder = runCatching {
+                AudioRecord.Builder()
+                    .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(recordBuffer)
+                    .build()
+            }.getOrNull()
+            if (newRecorder == null || newRecorder.state != AudioRecord.STATE_INITIALIZED) {
+                newRecorder?.release()
+                restoreAudioRouteLocked()
+                return false
+            }
+
+            val newPlayer = createPlayer(outputFormat, trackBuffer)
+            if (newPlayer == null) {
+                newRecorder.release()
+                restoreAudioRouteLocked()
+                return false
+            }
+
+            recorder = newRecorder
+            player = newPlayer
+            echoCanceler = if (AcousticEchoCanceler.isAvailable()) {
+                runCatching { AcousticEchoCanceler.create(newRecorder.audioSessionId)?.apply { enabled = true } }.getOrNull()
+            } else null
+
+            activeTargetId = targetPeerId
+            lastBroadcastAt = 0L
+            lastBroadcastSource = null
+            stateFlow.value = if (targetPeerId == null) {
+                RadioUiState(broadcasting = true)
+            } else {
+                RadioUiState(activePeerId = targetPeerId)
+            }
+
+            runCatching { newRecorder.startRecording() }.onFailure {
+                releaseAudioResourcesLocked()
+                activeTargetId = null
+                stateFlow.value = RadioUiState()
+                return false
+            }
+
+            captureJob = scope.launch(Dispatchers.IO) {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+                val buffer = ByteArray(FRAME_BYTES)
+                try {
+                    while (isActive && activeTargetId == targetPeerId) {
+                        val count = newRecorder.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
+                        if (count > 0) {
+                            sendAudioFrame(targetPeerId, buffer.copyOf(count))
+                        } else if (count == AudioRecord.ERROR_DEAD_OBJECT || count == AudioRecord.ERROR_INVALID_OPERATION) {
+                            break
+                        }
+                    }
+                } catch (_: CancellationException) {
+                    throw
+                } catch (_: Exception) {
+                    stopSession(notifyRemote = true)
+                }
+            }
+            startLinkRefresh(targetPeerId)
+        }
+        return true
+    }
+
+    private fun sendAudioFrame(targetPeerId: String?, pcm: ByteArray) {
+        val sourceId = PeerNetworkState.localDeviceId
+        if (sourceId.isBlank() || pcm.isEmpty()) return
+        val next = sequence.incrementAndGet()
+        lastSequences[sourceId] = next
+        val packet = AudioPacket(
+            broadcast = targetPeerId == null,
+            ttl = if (targetPeerId == null) BROADCAST_TTL else 0,
+            sequence = next,
+            sourceId = sourceId,
+            targetId = targetPeerId.orEmpty(),
+            pcm = pcm
+        ).encode()
+        if (packet.isEmpty()) return
+        if (targetPeerId == null) {
+            PeerNetworkState.broadcastRadioAudio(packet)
+        } else {
+            PeerNetworkState.sendRadioAudio(targetPeerId, packet)
+        }
+    }
+
+    fun handleIncomingAudio(fromPeerId: String, bytes: ByteArray) {
+        val packet = decodePacket(bytes) ?: return
+        val previous = lastSequences[packet.sourceId]
+        if (previous != null && packet.sequence <= previous) return
+        lastSequences[packet.sourceId] = packet.sequence
+
+        if (packet.broadcast) {
+            if (packet.ttl > 0) {
+                val relay = packet.copy(ttl = packet.ttl - 1).encode()
+                PeerNetworkState.broadcastRadioAudioExcept(fromPeerId, relay)
+            }
+            if (packet.sourceId == PeerNetworkState.localDeviceId) return
+            lastBroadcastAt = System.currentTimeMillis()
+            lastBroadcastSource = packet.sourceId
+            stateFlow.update { it.copy(receivingBroadcastFrom = packet.sourceId) }
+            playPcm(packet.pcm)
+        } else if (
+            packet.targetId == PeerNetworkState.localDeviceId &&
+            stateFlow.value.activePeerId == packet.sourceId
+        ) {
+            playPcm(packet.pcm)
+        }
+    }
+
+    private fun decodePacket(bytes: ByteArray): AudioPacket? = runCatching {
+        if (bytes.size < 16 || bytes.size > 4_096) return null
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+        if (buffer.int != MAGIC) return null
+        val broadcast = buffer.get().toInt() == 1
+        val ttl = buffer.get().toInt() and 0xff
+        val frameSequence = buffer.long
+        val sourceLength = buffer.get().toInt() and 0xff
+        if (sourceLength !in 1..64 || buffer.remaining() < sourceLength + 1) return null
+        val source = ByteArray(sourceLength).also(buffer::get).toString(Charsets.UTF_8)
+        val targetLength = buffer.get().toInt() and 0xff
+        if (targetLength > 64 || buffer.remaining() < targetLength) return null
+        val target = ByteArray(targetLength).also(buffer::get).toString(Charsets.UTF_8)
+        if (buffer.remaining() <= 0) return null
+        val pcm = ByteArray(buffer.remaining()).also(buffer::get)
+        AudioPacket(broadcast, ttl, frameSequence, source, target, pcm)
+    }.getOrNull()
+
+    private fun createPlayer(format: AudioFormat, bufferSize: Int): AudioTrack? =
+        runCatching {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(bufferSize)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+                .also { track ->
+                    if (track.state != AudioTrack.STATE_INITIALIZED) {
+                        track.release()
+                        throw IllegalStateException("Audio output is unavailable")
+                    }
+                    track.play()
+                }
+        }.getOrNull()
+
+    private fun playPcm(pcm: ByteArray) {
+        val context = appContext ?: return
+        synchronized(playbackLock) {
+            var current = player
+            if (current == null || current.state != AudioTrack.STATE_INITIALIZED) {
+                val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                if (!audioRouteConfigured) {
+                    previousAudioMode = manager.mode
+                    previousSpeakerphone = manager.isSpeakerphoneOn
+                    manager.mode = AudioManager.MODE_IN_COMMUNICATION
+                    manager.isSpeakerphoneOn = true
+                    audioManager = manager
+                    audioRouteConfigured = true
+                }
+                val format = AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+                val bufferSize = AudioTrack.getMinBufferSize(
+                    SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(FRAME_BYTES * 8)
+                current = createPlayer(format, bufferSize) ?: return
+                player = current
+            }
+            runCatching { current.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING) }
+        }
+    }
+
+    private fun startLinkRefresh(targetPeerId: String?) {
+        linkRefreshJob?.cancel()
+        linkRefreshJob = scope.launch {
+            while (isActive && activeTargetId == targetPeerId) {
+                if (targetPeerId == null) {
+                    PeerNetworkState.peers.keys.forEach { peerId ->
+                        PeerNetworkState.publishRadioLinkState(PeerNetworkState.localDeviceId, peerId, true, "broadcast")
+                    }
+                } else {
+                    PeerNetworkState.publishRadioLinkState(PeerNetworkState.localDeviceId, targetPeerId, true, "conversation")
+                }
+                delay(2_000L)
+            }
+        }
+    }
+
+    private fun stopSession(notifyRemote: Boolean) {
+        synchronized(sessionLock) {
+            val target = activeTargetId
+            if (target != null) {
+                if (notifyRemote) sendControl(target, "end")
+                PeerNetworkState.publishRadioLinkState(
+                    PeerNetworkState.localDeviceId, target, false, "conversation"
+                )
+            } else if (stateFlow.value.broadcasting) {
+                PeerNetworkState.peers.keys.forEach { peerId ->
+                    PeerNetworkState.publishRadioLinkState(
+                        PeerNetworkState.localDeviceId, peerId, false, "broadcast"
+                    )
+                }
+            }
+            activeTargetId = null
+            releaseAudioResourcesLocked()
+            linkRefreshJob?.cancel()
+            linkRefreshJob = null
+            stateFlow.value = RadioUiState(
+                waitingPeerId = stateFlow.value.waitingPeerId,
+                incomingRequestPeerId = stateFlow.value.incomingRequestPeerId
+            )
+        }
+    }
+
+    private fun releaseAudioResourcesLocked() {
+        captureJob?.cancel()
+        captureJob = null
+        recorder?.let { runCatching { if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING) it.stop() }; runCatching { it.release() } }
+        recorder = null
+        echoCanceler?.let { runCatching { it.enabled = false }; runCatching { it.release() } }
+        echoCanceler = null
+        synchronized(playbackLock) {
+            player?.let { runCatching { if (it.playState == AudioTrack.PLAYSTATE_PLAYING) it.stop() }; runCatching { it.release() } }
+            player = null
+        }
+        restoreAudioRouteLocked()
+    }
+
+    private fun releasePlaybackOnly() {
+        synchronized(sessionLock) {
+            if (activeTargetId != null) return
+            synchronized(playbackLock) {
+                player?.let { runCatching { if (it.playState == AudioTrack.PLAYSTATE_PLAYING) it.stop() }; runCatching { it.release() } }
+                player = null
+            }
+            restoreAudioRouteLocked()
+        }
+    }
+
+    private fun restoreAudioRouteLocked() {
+        if (!audioRouteConfigured) return
+        audioManager?.let { manager ->
+            runCatching { manager.isSpeakerphoneOn = previousSpeakerphone }
+            runCatching { manager.mode = previousAudioMode }
+        }
+        audioManager = null
+        audioRouteConfigured = false
+    }
+}
