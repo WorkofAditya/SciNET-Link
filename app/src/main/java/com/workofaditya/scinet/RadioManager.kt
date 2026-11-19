@@ -62,6 +62,7 @@ internal object RadioManager {
     private val sessionLock = Any()
     private val playbackLock = Any()
     @Volatile private var activeTargetId: String? = null
+    @Volatile private var activeStreamId: String = UUID.randomUUID().toString()
     private var captureJob: Job? = null
     private var linkRefreshJob: Job? = null
     private var receiveMonitorJob: Job? = null
@@ -81,13 +82,17 @@ internal object RadioManager {
         val sequence: Long,
         val sourceId: String,
         val targetId: String,
+        val streamId: String,
         val pcm: ByteArray
     ) {
         fun encode(): ByteArray {
             val source = sourceId.toByteArray(Charsets.UTF_8)
             val target = targetId.toByteArray(Charsets.UTF_8)
-            if (source.isEmpty() || source.size > 64 || target.size > 64) return ByteArray(0)
-            return ByteBuffer.allocate(4 + 1 + 1 + 8 + 1 + source.size + 1 + target.size + pcm.size)
+            val stream = streamId.toByteArray(Charsets.UTF_8)
+            if (source.isEmpty() || source.size > 64 || target.size > 64 || stream.isEmpty() || stream.size > 64) {
+                return ByteArray(0)
+            }
+            return ByteBuffer.allocate(4 + 1 + 1 + 8 + 1 + source.size + 1 + target.size + 1 + stream.size + pcm.size)
                 .order(ByteOrder.BIG_ENDIAN)
                 .putInt(MAGIC)
                 .put(if (broadcast) 1.toByte() else 0.toByte())
@@ -97,6 +102,8 @@ internal object RadioManager {
                 .put(source)
                 .put(target.size.toByte())
                 .put(target)
+                .put(stream.size.toByte())
+                .put(stream)
                 .put(pcm)
                 .array()
         }
@@ -320,6 +327,7 @@ internal object RadioManager {
             } else null
 
             activeTargetId = targetPeerId
+            activeStreamId = UUID.randomUUID().toString()
             lastBroadcastAt = 0L
             lastBroadcastSource = null
             stateFlow.value = if (targetPeerId == null) {
@@ -370,6 +378,7 @@ internal object RadioManager {
             sequence = next,
             sourceId = sourceId,
             targetId = targetPeerId.orEmpty(),
+            streamId = activeStreamId,
             pcm = pcm
         ).encode()
         if (packet.isEmpty()) return
@@ -385,9 +394,15 @@ internal object RadioManager {
         val packet = decodePacket(bytes) ?: return
         if (!packet.broadcast && packet.sourceId != fromPeerId) return
         if (packet.sourceId == PeerNetworkState.localDeviceId) return
-        val previous = lastSequences[packet.sourceId]
+        val sequenceKey = "${packet.sourceId}:${packet.streamId}"
+        val previous = lastSequences[sequenceKey]
         if (previous != null && packet.sequence <= previous) return
-        lastSequences[packet.sourceId] = packet.sequence
+        lastSequences[sequenceKey] = packet.sequence
+        if (lastSequences.size > 512) {
+            lastSequences.keys.take(128).forEach { key ->
+                if (key != sequenceKey) lastSequences.remove(key)
+            }
+        }
 
         if (packet.broadcast) {
             if (packet.ttl > 0) {
@@ -429,13 +444,18 @@ internal object RadioManager {
         val targetBytes = ByteArray(targetLength)
         buffer.get(targetBytes)
         val target = targetBytes.toString(Charsets.UTF_8)
-        if (buffer.remaining() <= 0) return null
+        val streamLength = buffer.get().toInt() and 0xff
+        if (streamLength !in 1..64 || buffer.remaining() < streamLength) return null
+        val streamBytes = ByteArray(streamLength)
+        buffer.get(streamBytes)
+        val streamId = streamBytes.toString(Charsets.UTF_8)
+        if (streamId.isBlank() || buffer.remaining() <= 0) return null
         val pcm = ByteArray(buffer.remaining())
         if (pcm.isEmpty() || pcm.size > FRAME_BYTES || pcm.size % 2 != 0) return null
         if (broadcast && target.isNotEmpty()) return null
         if (!broadcast && target.isBlank()) return null
         buffer.get(pcm)
-        AudioPacket(broadcast, ttl, frameSequence, source, target, pcm)
+        AudioPacket(broadcast, ttl, frameSequence, source, target, streamId, pcm)
     }.getOrNull()
 
     private fun createPlayer(format: AudioFormat, bufferSize: Int): AudioTrack? =
