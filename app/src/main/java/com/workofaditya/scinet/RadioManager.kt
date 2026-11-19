@@ -315,8 +315,8 @@ internal object RadioManager {
                             break
                         }
                     }
-                } catch (_: CancellationException) {
-                    throw
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (_: Exception) {
                     stopSession(notifyRemote = true)
                 }
