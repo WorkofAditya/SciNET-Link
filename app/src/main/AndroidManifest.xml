@@ -14,8 +14,8 @@
         android:allowBackup="true"
         android:hardwareAccelerated="true"
         android:label="SciNET Link"
-        android:icon="@drawable/scinet_logo"
-        android:roundIcon="@drawable/scinet_logo"
+        android:icon="@mipmap/scinet_icon"
+        android:roundIcon="@mipmap/scinet_icon"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true"
         android:supportsRtl="true">
