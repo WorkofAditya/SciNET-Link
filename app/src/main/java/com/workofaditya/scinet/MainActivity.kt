@@ -628,9 +628,13 @@ private fun MeshGraphScreen(
             radioMode = isRadioMode,
             onOpenRadioConversation = {
                 selectedPeer = null
-                withMicrophonePermission {
-                    if (!RadioManager.requestConversation(peer.id)) {
-                        Toast.makeText(context, "Could not request a radio conversation", Toast.LENGTH_SHORT).show()
+                if (!PeerNetworkState.isRadioCapable(peer.id)) {
+                    Toast.makeText(context, "This device needs a Radio Mode-capable SciNET version", Toast.LENGTH_SHORT).show()
+                } else {
+                    withMicrophonePermission {
+                        if (!RadioManager.requestConversation(peer.id)) {
+                            Toast.makeText(context, "Could not request a radio conversation", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             },
