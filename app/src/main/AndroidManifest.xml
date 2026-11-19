@@ -13,31 +13,17 @@
     <application
         android:allowBackup="true"
         android:hardwareAccelerated="true"
-        android:label="SciNET"
+        android:label="SciNET Link"
         android:icon="@drawable/scinet_logo"
         android:roundIcon="@drawable/scinet_logo"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true"
         android:supportsRtl="true">
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.files"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/scinet_file_paths" />
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/scinet_file_paths" />
         </provider>
-        <service
-            android:name=".PeerNetworkService"
-            android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:screenOrientation="unspecified"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:windowSoftInputMode="adjustResize">
+        <service android:name=".PeerNetworkService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="unspecified" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
