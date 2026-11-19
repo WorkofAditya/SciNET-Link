@@ -141,6 +141,12 @@ internal object PeerNetworkState {
         binarySenders.remove(peerId)
     }
 
+    fun isRadioCapable(peerId: String): Boolean =
+        peers[peerId]?.optBoolean("radioCapable") == true
+
+    fun radioCapablePeerIds(): Set<String> =
+        peers.entries.filter { it.value.optBoolean("radioCapable") }.map { it.key }.toSet()
+
     fun sendRadioAudio(peerId: String, payload: ByteArray): Boolean =
         binarySenders[peerId]?.invoke(payload) ?: false
 
@@ -565,8 +571,13 @@ class PeerNetworkService : Service() {
                             return@webSocket
                         }
 
+                        val remoteCapabilities = hello.optJSONArray("capabilities") ?: org.json.JSONArray()
+                        val remoteSupportsRadio = (0 until remoteCapabilities.length()).any {
+                            remoteCapabilities.optString(it) == "radio-pcm16-v1"
+                        }
                         val peerRecord = JSONObject()
                             .put("id", remoteId)
+                            .put("radioCapable", remoteSupportsRadio)
                             .put("name", remoteName.ifBlank { "SciNET device" }.take(80))
                             .put("platform", remotePlatform.ifBlank { "unknown" }.take(24))
                             .put("host", remoteAddress)
@@ -582,9 +593,11 @@ class PeerNetworkService : Service() {
                             scope.launch { runCatching { outgoing.send(Frame.Text(payload)) } }
                             true
                         }
-                        PeerNetworkState.registerBinarySender(remoteId) { payload ->
-                            scope.launch { runCatching { outgoing.send(Frame.Binary(true, payload)) } }
-                            true
+                        if (remoteSupportsRadio) {
+                            PeerNetworkState.registerBinarySender(remoteId) { payload ->
+                                scope.launch { runCatching { outgoing.send(Frame.Binary(true, payload)) } }
+                                true
+                            }
                         }
 
                         outgoing.send(
@@ -1083,8 +1096,13 @@ class PeerNetworkService : Service() {
                                     webSocket.close(1008, "Peer identity or protocol mismatch")
                                     return
                                 }
+                                val peerCapabilities = message.optJSONArray("capabilities") ?: org.json.JSONArray()
+                                val peerSupportsRadio = (0 until peerCapabilities.length()).any {
+                                    peerCapabilities.optString(it) == "radio-pcm16-v1"
+                                }
                                 val record = JSONObject()
                                     .put("id", peer.id)
+                                    .put("radioCapable", peerSupportsRadio)
                                     .put("name", message.optString("deviceName", currentPeer.name))
                                     .put("platform", message.optString("platform", currentPeer.platform))
                                     .put("host", currentPeer.host)
@@ -1097,8 +1115,10 @@ class PeerNetworkService : Service() {
                                     JSONObject(record.toString()).put("updatedAt", System.currentTimeMillis())
                                 PeerNetworkState.mergeTopology(message.optJSONObject("topology"))
                                 PeerNetworkState.registerMessageSender(peer.id) { payload -> webSocket.send(payload) }
-                                PeerNetworkState.registerBinarySender(peer.id) { payload ->
-                                    webSocket.send(ByteString.of(*payload))
+                                if (peerSupportsRadio) {
+                                    PeerNetworkState.registerBinarySender(peer.id) { payload ->
+                                        webSocket.send(ByteString.of(*payload))
+                                    }
                                 }
                                 opened.complete(true)
                             }
