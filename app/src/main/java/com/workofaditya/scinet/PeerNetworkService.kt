@@ -244,6 +244,11 @@ internal object PeerNetworkState {
                 reportedLinks[key] = incoming
             }
         }
+
+        val radioLinks = topology.optJSONArray("radioLinks") ?: org.json.JSONArray()
+        for (index in 0 until radioLinks.length()) {
+            radioLinks.optJSONObject(index)?.let(::applyRadioLinkState)
+        }
     }
 
     fun topology(): JSONObject {
@@ -296,11 +301,6 @@ internal object PeerNetworkState {
             val updatedAt = remote.optLong("updatedAt")
             val fresh = updatedAt > 0L && now - updatedAt <= 20000L
             links[key] = JSONObject(remote.toString()).put("connected", remote.optBoolean("connected") && fresh)
-        }
-
-        val incomingRadioLinks = topology.optJSONArray("radioLinks") ?: org.json.JSONArray()
-        for (index in 0 until incomingRadioLinks.length()) {
-            incomingRadioLinks.optJSONObject(index)?.let(::applyRadioLinkState)
         }
 
         for (link in links.values) {
