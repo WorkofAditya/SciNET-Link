@@ -202,7 +202,6 @@ internal object RadioManager {
     }
 
     fun onNetworkServiceDestroyed() {
-        radioModeEnabled = false
         synchronized(sessionLock) {
             activeTargetId = null
             releaseAudioResourcesLocked()
@@ -385,6 +384,7 @@ internal object RadioManager {
         if (!PeerNetworkState.isRadioCapable(fromPeerId)) return
         val packet = decodePacket(bytes) ?: return
         if (!packet.broadcast && packet.sourceId != fromPeerId) return
+        if (packet.sourceId == PeerNetworkState.localDeviceId) return
         val previous = lastSequences[packet.sourceId]
         if (previous != null && packet.sequence <= previous) return
         lastSequences[packet.sourceId] = packet.sequence
@@ -417,11 +417,13 @@ internal object RadioManager {
         val ttl = buffer.get().toInt() and 0xff
         if (ttl > BROADCAST_TTL || (!broadcast && ttl != 0)) return null
         val frameSequence = buffer.long
+        if (frameSequence <= 0L) return null
         val sourceLength = buffer.get().toInt() and 0xff
         if (sourceLength !in 1..64 || buffer.remaining() < sourceLength + 1) return null
         val sourceBytes = ByteArray(sourceLength)
         buffer.get(sourceBytes)
         val source = sourceBytes.toString(Charsets.UTF_8)
+        if (source.isBlank()) return null
         val targetLength = buffer.get().toInt() and 0xff
         if (targetLength > 64 || buffer.remaining() < targetLength) return null
         val targetBytes = ByteArray(targetLength)
