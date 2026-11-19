@@ -43,6 +43,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString
 import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -71,7 +72,10 @@ internal object PeerNetworkState {
     val reportedNodes = ConcurrentHashMap<String, JSONObject>()
     val reportedLinks = ConcurrentHashMap<String, JSONObject>()
     private val messageSenders = ConcurrentHashMap<String, (String) -> Boolean>()
+    private val binarySenders = ConcurrentHashMap<String, (ByteArray) -> Boolean>()
     private val seenMeshActivityEvents = ConcurrentHashMap<String, Long>()
+    private val seenRadioLinkEvents = ConcurrentHashMap<String, Long>()
+    private val reportedRadioLinks = ConcurrentHashMap<String, JSONObject>()
 
     fun publishMeshActivity(activity: JSONObject) {
         val eventId = UUID.randomUUID().toString()
@@ -128,8 +132,70 @@ internal object PeerNetworkState {
         sendMeshActivitySnapshot(peerId)
     }
 
+    fun registerBinarySender(peerId: String, sender: (ByteArray) -> Boolean) {
+        binarySenders[peerId] = sender
+    }
+
     fun unregisterMessageSender(peerId: String) {
         messageSenders.remove(peerId)
+        binarySenders.remove(peerId)
+    }
+
+    fun sendRadioAudio(peerId: String, payload: ByteArray): Boolean =
+        binarySenders[peerId]?.invoke(payload) ?: false
+
+    fun broadcastRadioAudio(payload: ByteArray) {
+        binarySenders.values.forEach { sender -> runCatching { sender(payload) } }
+    }
+
+    fun broadcastRadioAudioExcept(excludedPeerId: String, payload: ByteArray) {
+        binarySenders.forEach { (peerId, sender) ->
+            if (peerId != excludedPeerId) runCatching { sender(payload) }
+        }
+    }
+
+    fun publishRadioLinkState(a: String, b: String, active: Boolean, mode: String) {
+        if (a.isBlank() || b.isBlank() || a == b) return
+        val now = System.currentTimeMillis()
+        val event = JSONObject()
+            .put("type", "radio_link_state")
+            .put("eventId", UUID.randomUUID().toString())
+            .put("a", a)
+            .put("b", b)
+            .put("active", active)
+            .put("mode", mode)
+            .put("updatedAt", now)
+        applyRadioLinkState(event)
+        val payload = event.toString()
+        messageSenders.values.forEach { sender -> runCatching { sender(payload) } }
+    }
+
+    fun relayRadioLinkState(fromPeerId: String, event: JSONObject) {
+        val eventId = event.optString("eventId")
+        if (eventId.isBlank() || eventId.length > 80) return
+        val now = System.currentTimeMillis()
+        seenRadioLinkEvents.entries.removeIf { now - it.value > 30_000L }
+        if (seenRadioLinkEvents.putIfAbsent(eventId, now) != null) return
+        applyRadioLinkState(event)
+        val payload = event.toString()
+        messageSenders.forEach { (peerId, sender) ->
+            if (peerId != fromPeerId) runCatching { sender(payload) }
+        }
+    }
+
+    private fun applyRadioLinkState(event: JSONObject) {
+        val a = event.optString("a")
+        val b = event.optString("b")
+        if (a.isBlank() || b.isBlank() || a == b || a.length > 64 || b.length > 64) return
+        val key = linkKey(a, b)
+        val updatedAt = event.optLong("updatedAt", System.currentTimeMillis())
+        val previous = reportedRadioLinks[key]
+        if (previous != null && previous.optLong("updatedAt") > updatedAt) return
+        if (event.optBoolean("active")) {
+            reportedRadioLinks[key] = JSONObject(event.toString()).put("updatedAt", updatedAt)
+        } else {
+            reportedRadioLinks.remove(key)
+        }
     }
 
     fun sendPeerMessage(peerId: String, message: String): Boolean =
@@ -232,6 +298,11 @@ internal object PeerNetworkState {
             links[key] = JSONObject(remote.toString()).put("connected", remote.optBoolean("connected") && fresh)
         }
 
+        val incomingRadioLinks = topology.optJSONArray("radioLinks") ?: org.json.JSONArray()
+        for (index in 0 until incomingRadioLinks.length()) {
+            incomingRadioLinks.optJSONObject(index)?.let(::applyRadioLinkState)
+        }
+
         for (link in links.values) {
             for (id in listOf(link.optString("a"), link.optString("b"))) {
                 if (!nodes.containsKey(id) && id.isNotBlank() && id != localDeviceId) {
@@ -254,10 +325,14 @@ internal object PeerNetworkState {
             })
         }
 
+        val activeRadioLinks = reportedRadioLinks.values.filter {
+            it.optBoolean("active") && now - it.optLong("updatedAt") <= 8_000L
+        }
         return JSONObject()
             .put("selfId", localDeviceId)
             .put("nodes", org.json.JSONArray(nodes.values.toList()))
             .put("links", org.json.JSONArray(links.values.toList()))
+            .put("radioLinks", org.json.JSONArray(activeRadioLinks))
             .put("updatedAt", now)
     }
 }
@@ -305,6 +380,7 @@ class PeerNetworkService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        RadioManager.initialize(applicationContext)
         val preferences = getSharedPreferences("scinet-peer", Context.MODE_PRIVATE)
         deviceId = preferences.getString("device_id", null)
             ?: UUID.randomUUID().toString().replace("-", "").also {
@@ -506,6 +582,10 @@ class PeerNetworkService : Service() {
                             scope.launch { runCatching { outgoing.send(Frame.Text(payload)) } }
                             true
                         }
+                        PeerNetworkState.registerBinarySender(remoteId) { payload ->
+                            scope.launch { runCatching { outgoing.send(Frame.Binary(true, payload)) } }
+                            true
+                        }
 
                         outgoing.send(
                             Frame.Text(
@@ -515,7 +595,7 @@ class PeerNetworkService : Service() {
                                     .put("deviceId", deviceId)
                                     .put("deviceName", deviceName)
                                     .put("platform", "android")
-                                    .put("capabilities", org.json.JSONArray(listOf("mesh-v2", "topology-v1", "file-transfer-v1", "text-v1")))
+                                    .put("capabilities", org.json.JSONArray(listOf("mesh-v2", "topology-v1", "file-transfer-v1", "text-v1", "radio-pcm16-v1")))
                                     .put("topology", PeerNetworkState.topology())
                                     .toString()
                             )
@@ -539,13 +619,18 @@ class PeerNetworkService : Service() {
 
                         try {
                             for (frame in incoming) {
+                                if (frame is Frame.Binary) {
+                                    RadioManager.handleIncomingAudio(remoteId, frame.readBytes())
+                                    continue
+                                }
                                 if (frame !is Frame.Text) continue
                                 val message = runCatching { JSONObject(frame.readText()) }.getOrNull() ?: continue
                                 PeerNetworkState.mergeTopology(message.optJSONObject("topology"))
-                                if (message.optString("type") == "mesh_activity") {
-                                    PeerNetworkState.relayMeshActivity(remoteId, message)
-                                } else {
-                                    FileTransferManager.handleSignal(applicationContext, remoteId, message)
+                                when (message.optString("type")) {
+                                    "mesh_activity" -> PeerNetworkState.relayMeshActivity(remoteId, message)
+                                    "radio_link_state" -> PeerNetworkState.relayRadioLinkState(remoteId, message)
+                                    "radio_control" -> RadioManager.handleControl(remoteId, message)
+                                    else -> FileTransferManager.handleSignal(applicationContext, remoteId, message)
                                 }
                                 if (message.optString("type") == "heartbeat") {
                                     val now = System.currentTimeMillis()
@@ -575,6 +660,7 @@ class PeerNetworkService : Service() {
                             }
                         } finally {
                             heartbeatJob.cancel()
+                            RadioManager.onPeerDisconnected(remoteId)
                             PeerNetworkState.unregisterMessageSender(remoteId)
                             PeerNetworkState.peers.remove(remoteId, peerRecord)
                             PeerNetworkState.knownPeers[remoteId]
@@ -974,7 +1060,7 @@ class PeerNetworkService : Service() {
                                 .put("deviceName", deviceName)
                                 .put("platform", "android")
                                 .put("port", PEER_PORT)
-                                .put("capabilities", org.json.JSONArray(listOf("mesh-v2", "topology-v1", "file-transfer-v1", "text-v1")))
+                                .put("capabilities", org.json.JSONArray(listOf("mesh-v2", "topology-v1", "file-transfer-v1", "text-v1", "radio-pcm16-v1")))
                                 .put("topology", PeerNetworkState.topology())
                                 .toString()
                         )
@@ -983,10 +1069,11 @@ class PeerNetworkService : Service() {
                     override fun onMessage(webSocket: WebSocket, text: String) {
                         val message = runCatching { JSONObject(text) }.getOrNull() ?: return
                         PeerNetworkState.mergeTopology(message.optJSONObject("topology"))
-                        if (message.optString("type") == "mesh_activity") {
-                            PeerNetworkState.relayMeshActivity(peer.id, message)
-                        } else {
-                            FileTransferManager.handleSignal(applicationContext, peer.id, message)
+                        when (message.optString("type")) {
+                            "mesh_activity" -> PeerNetworkState.relayMeshActivity(peer.id, message)
+                            "radio_link_state" -> PeerNetworkState.relayRadioLinkState(peer.id, message)
+                            "radio_control" -> RadioManager.handleControl(peer.id, message)
+                            else -> FileTransferManager.handleSignal(applicationContext, peer.id, message)
                         }
                         when (message.optString("type")) {
                             "welcome" -> {
@@ -1010,6 +1097,9 @@ class PeerNetworkService : Service() {
                                     JSONObject(record.toString()).put("updatedAt", System.currentTimeMillis())
                                 PeerNetworkState.mergeTopology(message.optJSONObject("topology"))
                                 PeerNetworkState.registerMessageSender(peer.id) { payload -> webSocket.send(payload) }
+                                PeerNetworkState.registerBinarySender(peer.id) { payload ->
+                                    webSocket.send(ByteString.of(*payload))
+                                }
                                 opened.complete(true)
                             }
                             "heartbeat" -> webSocket.send(
@@ -1035,9 +1125,14 @@ class PeerNetworkService : Service() {
                         }
                     }
 
+                    override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                        RadioManager.handleIncomingAudio(peer.id, bytes.toByteArray())
+                    }
+
                     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                         opened.complete(false)
                         closed.complete(Unit)
+                        RadioManager.onPeerDisconnected(peer.id)
                         PeerNetworkState.unregisterMessageSender(peer.id)
                         PeerNetworkState.peers.remove(peer.id)
                         PeerNetworkState.knownPeers[peer.id]
@@ -1048,6 +1143,7 @@ class PeerNetworkService : Service() {
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                         opened.complete(false)
                         closed.complete(Unit)
+                        RadioManager.onPeerDisconnected(peer.id)
                         PeerNetworkState.unregisterMessageSender(peer.id)
                         PeerNetworkState.peers.remove(peer.id)
                         PeerNetworkState.knownPeers[peer.id]
