@@ -185,6 +185,7 @@ internal object PeerNetworkState {
             .put("active", active)
             .put("mode", mode)
             .put("updatedAt", now)
+        seenRadioLinkEvents.entries.removeIf { now - it.value > 30_000L }
         seenRadioLinkEvents[event.optString("eventId")] = now
         applyRadioLinkState(event)
         val payload = event.toString()
