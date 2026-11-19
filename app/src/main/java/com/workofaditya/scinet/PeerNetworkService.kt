@@ -58,6 +58,20 @@ import kotlin.time.Duration.Companion.seconds
 private const val PEER_PORT = 8765
 private const val PEER_SERVICE_TYPE = "_scinet._tcp."
 private const val PEER_PROTOCOL_VERSION = 2
+private const val ACTION_RADIO_MICROPHONE_ACTIVE = "com.workofaditya.scinet.RADIO_MICROPHONE_ACTIVE"
+private const val ACTION_RADIO_MICROPHONE_STOPPED = "com.workofaditya.scinet.RADIO_MICROPHONE_STOPPED"
+
+internal fun updateRadioMicrophoneForeground(context: Context, active: Boolean) {
+    val intent = Intent(context, PeerNetworkService::class.java).setAction(
+        if (active) ACTION_RADIO_MICROPHONE_ACTIVE else ACTION_RADIO_MICROPHONE_STOPPED
+    )
+    if (active && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        context.startForegroundService(intent)
+    } else {
+        context.startService(intent)
+    }
+}
+
 private const val PEER_CHANNEL_ID = "scinet-mesh-network"
 private const val PEER_NOTIFICATION_ID = 8765
 private const val NSD_RESOLUTION_TIMEOUT_MS = 15000L
@@ -377,6 +391,7 @@ class PeerNetworkService : Service() {
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var httpServer: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var radioMicrophoneActive = false
     private lateinit var deviceId: String
     private lateinit var deviceName: String
     private val httpClient = OkHttpClient.Builder()
@@ -403,13 +418,24 @@ class PeerNetworkService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notification = buildNotification("Starting local node and discovering peers")
+        when (intent?.action) {
+            ACTION_RADIO_MICROPHONE_ACTIVE -> radioMicrophoneActive = true
+            ACTION_RADIO_MICROPHONE_STOPPED -> radioMicrophoneActive = false
+        }
+        val notificationText = if (radioMicrophoneActive) {
+            "Radio voice session active • local mesh connected"
+        } else {
+            "Starting local node and discovering peers"
+        }
+        val notification = buildNotification(notificationText)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                PEER_NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            )
+            val serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                if (radioMicrophoneActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                } else {
+                    0
+                }
+            startForeground(PEER_NOTIFICATION_ID, notification, serviceTypes)
         } else {
             startForeground(PEER_NOTIFICATION_ID, notification)
         }
