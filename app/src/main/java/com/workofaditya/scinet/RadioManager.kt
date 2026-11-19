@@ -201,6 +201,7 @@ internal object RadioManager {
             "request" -> {
                 val state = stateFlow.value
                 if (!PeerNetworkState.isRadioCapable(peerId) || activeTargetId != null ||
+                    state.broadcasting || state.activePeerId != null ||
                     state.waitingPeerId != null || state.incomingRequestPeerId != null
                 ) {
                     sendControl(peerId, "reject")
