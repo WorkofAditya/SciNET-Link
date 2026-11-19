@@ -3,11 +3,10 @@ name: SciNET Android APK
 on:
   push:
     branches:
-      - feature/multi-device-peer-network
+      - main
   pull_request:
     branches:
       - main
-      - feature/multi-device-peer-network
   workflow_dispatch:
 
 permissions:
