@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            var radioModeEnabled by remember { mutableStateOf(false) }
+            var radioModeEnabled by remember { mutableStateOf(RadioManager.radioModeEnabled) }
             val accent = if (radioModeEnabled) RadioAccent else PeerNodeColor
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -669,9 +669,13 @@ private fun MeshGraphScreen(
             confirmButton = {
                 TextButton(onClick = {
                     onModeChange(true)
-                    withMicrophonePermission {
-                        if (!RadioManager.acceptIncomingRequest(requestPeerId)) {
-                            Toast.makeText(context, "Could not start the radio conversation", Toast.LENGTH_SHORT).show()
+                    activeConversation = null
+                    coroutineScope.launch {
+                        delay(120L)
+                        withMicrophonePermission {
+                            if (!RadioManager.acceptIncomingRequest(requestPeerId)) {
+                                Toast.makeText(context, "Could not start the radio conversation", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 }) { Text("Accept") }
