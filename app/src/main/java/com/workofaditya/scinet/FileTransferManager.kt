@@ -178,6 +178,18 @@ internal object FileTransferManager {
         publishMeshActivity(if (active) "file_start" else "file_stop", from, to, record.id, record.fileName)
     }
 
+    fun cancelActiveTransfers(context: Context) {
+        records.values.toList().forEach { record ->
+            val status = synchronized(record) { record.status }
+            when {
+                record.direction == "incoming" && status == "offered" ->
+                    declineIncoming(context, record.id)
+                status in setOf("offering", "transferring", "paused", "verifying") ->
+                    control(context, record.id, "cancel")
+            }
+        }
+    }
+
     fun beginOutgoingToAll(context: Context, uri: Uri): Int {
         if (RadioManager.radioModeEnabled) return 0
         val connectedPeers = PeerNetworkState.peers.entries
