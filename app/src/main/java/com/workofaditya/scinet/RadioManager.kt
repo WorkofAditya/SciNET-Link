@@ -182,6 +182,11 @@ internal object RadioManager {
     }
 
     fun onPeerDisconnected(peerId: String) {
+        if (stateFlow.value.broadcasting) {
+            PeerNetworkState.publishRadioLinkState(
+                PeerNetworkState.localDeviceId, peerId, false, "broadcast"
+            )
+        }
         if (activeTargetId == peerId ||
             stateFlow.value.waitingPeerId == peerId ||
             stateFlow.value.incomingRequestPeerId == peerId
@@ -193,6 +198,17 @@ internal object RadioManager {
                     incomingRequestPeerId = if (it.incomingRequestPeerId == peerId) null else it.incomingRequestPeerId
                 )
             }
+        }
+    }
+
+    fun onNetworkServiceDestroyed() {
+        radioModeEnabled = false
+        synchronized(sessionLock) {
+            activeTargetId = null
+            releaseAudioResourcesLocked()
+            linkRefreshJob?.cancel()
+            linkRefreshJob = null
+            stateFlow.value = RadioUiState()
         }
     }
 
@@ -213,6 +229,8 @@ internal object RadioManager {
                 if (stateFlow.value.waitingPeerId == peerId) {
                     stateFlow.update { it.copy(waitingPeerId = null) }
                     if (!startAudioSession(peerId)) sendControl(peerId, "end")
+                } else {
+                    sendControl(peerId, "end")
                 }
             }
             "reject" -> {
@@ -396,12 +414,17 @@ internal object RadioManager {
         val frameSequence = buffer.long
         val sourceLength = buffer.get().toInt() and 0xff
         if (sourceLength !in 1..64 || buffer.remaining() < sourceLength + 1) return null
-        val source = ByteArray(sourceLength).also(buffer::get).toString(Charsets.UTF_8)
+        val sourceBytes = ByteArray(sourceLength)
+        buffer.get(sourceBytes)
+        val source = sourceBytes.toString(Charsets.UTF_8)
         val targetLength = buffer.get().toInt() and 0xff
         if (targetLength > 64 || buffer.remaining() < targetLength) return null
-        val target = ByteArray(targetLength).also(buffer::get).toString(Charsets.UTF_8)
+        val targetBytes = ByteArray(targetLength)
+        buffer.get(targetBytes)
+        val target = targetBytes.toString(Charsets.UTF_8)
         if (buffer.remaining() <= 0) return null
-        val pcm = ByteArray(buffer.remaining()).also(buffer::get)
+        val pcm = ByteArray(buffer.remaining())
+        buffer.get(pcm)
         AudioPacket(broadcast, ttl, frameSequence, source, target, pcm)
     }.getOrNull()
 
