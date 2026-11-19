@@ -1,6 +1,6 @@
 # SciNET Link Link Peer Mesh Protocol
 
-SciNET Link is a local-network peer mesh. Every running Android installation is both a server and a client. Peers discover one another over mDNS and open a direct WebSocket for mesh control. File contents use a separate direct HTTP binary channel.
+SciNET Link is a local-network peer mesh. Every running Android installation is both a server and a client. Peers discover one another over mDNS and open a direct WebSocket for mesh control and radio audio. File contents use a separate direct HTTP binary channel.
 
 ## Current capabilities
 
@@ -12,6 +12,9 @@ SciNET Link is a local-network peer mesh. Every running Android installation is 
 - Direct peer-to-peer file downloads using raw binary HTTP chunks.
 - Per-transfer progress, pause, resume and cancel controls on both devices.
 - Incoming text-message popup in the Android client, with clipboard copy.
+- Capability-negotiated live radio audio using 16 kHz mono PCM16 binary WebSocket frames.
+- Automatic mesh-relayed voice broadcast and accepted two-way radio sessions.
+- Radio activity state relayed through the mesh and included in topology snapshots.
 
 SciNET Link does not route file payloads through another peer. A device shown in the graph is interactive only while it has a direct active connection.
 
@@ -25,7 +28,7 @@ Protocol version 2 is required. Version 1 peers are not compatible with file tra
 
 ## WebSocket control messages
 
-The `/ws/peer` WebSocket carries small JSON control messages only:
+The `/ws/peer` WebSocket carries small JSON control messages and binary radio audio frames:
 
 - `hello`, `welcome`, `heartbeat`, `heartbeat_ack`: identity, presence and topology.
 - `text_message`: a text message delivered to the peer's app.
@@ -34,8 +37,22 @@ The `/ws/peer` WebSocket carries small JSON control messages only:
 - `file_progress`: acknowledged byte count.
 - `file_control`: `pause`, `resume` or `cancel`.
 - `file_complete`, `file_error`: final transfer result.
+- `radio_control`: `request`, `accept`, `reject`, `cancel` and `end` for consent-based two-way radio sessions.
+- `radio_link_state`: radio-active link announcements, relayed to the rest of the mesh for the glowing topology links.
 
-No file bytes are placed in WebSocket JSON messages.
+No file bytes are placed in WebSocket JSON messages. Radio audio is sent separately as compact binary frames.
+
+## Radio audio channel
+
+Peers advertise the optional `radio-pcm16-v1` capability during the existing `hello` / `welcome` exchange. Binary audio frames are sent only to peers that advertise this capability, so peers running an older build can continue using file and text features without receiving an unsupported frame type.
+
+Audio is mono PCM16 at 16 kHz, split into approximately 20 ms frames. Each frame contains a magic value, broadcast flag, relay TTL, per-source sequence number, source device ID, target device ID (empty for broadcast), and PCM payload. Broadcast frames are relayed to every connected radio-capable peer except the peer they arrived from. Sequence deduplication prevents loops and repeated playback; a bounded TTL limits the number of hops. Receiving devices play broadcasts automatically and do not need to tap or accept anything.
+
+One-to-one radio uses a JSON request/accept handshake. The receiving device is shown an invitation and can accept or decline. Once accepted, both devices exchange directed audio frames. Directed frames are not relayed to third-party peers.
+
+Radio activity is announced with `radio_link_state` events, which are forwarded across the mesh and included in topology snapshots. This lets every connected node render the active radio link, including devices that are not participants in that conversation. Active state is refreshed periodically and expires if the source disappears.
+
+Text messages remain available while Mesh Radio is selected. File offers are rejected and active file transfers are cancelled when a device enters Mesh Radio. The mode switch is local to each device; accepting a radio invitation automatically switches the receiving device to Mesh Radio.
 
 ## Binary file channel
 
