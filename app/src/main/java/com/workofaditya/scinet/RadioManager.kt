@@ -337,6 +337,7 @@ internal object RadioManager {
                 }
             }
             startLinkRefresh(targetPeerId)
+            runCatching { updateRadioMicrophoneForeground(context, true) }
         }
         return true
     }
@@ -488,6 +489,9 @@ internal object RadioManager {
             }
             activeTargetId = null
             releaseAudioResourcesLocked()
+            appContext?.let { context ->
+                runCatching { updateRadioMicrophoneForeground(context, false) }
+            }
             linkRefreshJob?.cancel()
             linkRefreshJob = null
             stateFlow.value = RadioUiState(
