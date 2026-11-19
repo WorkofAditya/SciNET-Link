@@ -408,7 +408,6 @@ internal object RadioManager {
                 val relay = packet.copy(ttl = packet.ttl - 1).encode()
                 PeerNetworkState.broadcastRadioAudioExcept(fromPeerId, relay)
             }
-            if (packet.sourceId == PeerNetworkState.localDeviceId) return
             lastBroadcastAt = System.currentTimeMillis()
             lastBroadcastSource = packet.sourceId
             stateFlow.update { it.copy(receivingBroadcastFrom = packet.sourceId) }
