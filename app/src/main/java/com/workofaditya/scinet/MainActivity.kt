@@ -166,11 +166,12 @@ class MainActivity : ComponentActivity() {
                     MeshGraphScreen(
                         isRadioMode = radioModeEnabled,
                         onModeChange = { enabled ->
-                            if (enabled && !radioModeEnabled) {
-                                FileTransferManager.cancelActiveTransfers(applicationContext)
-                            }
+                            val enteringRadioMode = enabled && !radioModeEnabled
                             radioModeEnabled = enabled
                             RadioManager.setRadioMode(enabled)
+                            if (enteringRadioMode) {
+                                FileTransferManager.cancelActiveTransfers(applicationContext)
+                            }
                         }
                     )
                 }
