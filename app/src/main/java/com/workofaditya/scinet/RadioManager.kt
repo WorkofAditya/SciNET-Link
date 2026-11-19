@@ -382,7 +382,9 @@ internal object RadioManager {
     }
 
     fun handleIncomingAudio(fromPeerId: String, bytes: ByteArray) {
+        if (!PeerNetworkState.isRadioCapable(fromPeerId)) return
         val packet = decodePacket(bytes) ?: return
+        if (!packet.broadcast && packet.sourceId != fromPeerId) return
         val previous = lastSequences[packet.sourceId]
         if (previous != null && packet.sequence <= previous) return
         lastSequences[packet.sourceId] = packet.sequence
@@ -409,8 +411,11 @@ internal object RadioManager {
         if (bytes.size < 16 || bytes.size > 4_096) return null
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
         if (buffer.int != MAGIC) return null
-        val broadcast = buffer.get().toInt() == 1
+        val broadcastFlag = buffer.get().toInt()
+        if (broadcastFlag !in 0..1) return null
+        val broadcast = broadcastFlag == 1
         val ttl = buffer.get().toInt() and 0xff
+        if (ttl > BROADCAST_TTL || (!broadcast && ttl != 0)) return null
         val frameSequence = buffer.long
         val sourceLength = buffer.get().toInt() and 0xff
         if (sourceLength !in 1..64 || buffer.remaining() < sourceLength + 1) return null
@@ -424,6 +429,9 @@ internal object RadioManager {
         val target = targetBytes.toString(Charsets.UTF_8)
         if (buffer.remaining() <= 0) return null
         val pcm = ByteArray(buffer.remaining())
+        if (pcm.isEmpty() || pcm.size > FRAME_BYTES || pcm.size % 2 != 0) return null
+        if (broadcast && target.isNotEmpty()) return null
+        if (!broadcast && target.isBlank()) return null
         buffer.get(pcm)
         AudioPacket(broadcast, ttl, frameSequence, source, target, pcm)
     }.getOrNull()
