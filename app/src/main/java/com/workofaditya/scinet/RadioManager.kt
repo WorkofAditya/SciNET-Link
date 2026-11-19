@@ -148,7 +148,7 @@ internal object RadioManager {
     }
 
     fun acceptIncomingRequest(peerId: String): Boolean {
-        if (stateFlow.value.incomingRequestPeerId != peerId || !radioModeEnabled) return false
+        if (stateFlow.value.incomingRequestPeerId != peerId) return false
         if (!startAudioSession(peerId)) {
             sendControl(peerId, "reject")
             stateFlow.update { it.copy(incomingRequestPeerId = null) }
@@ -200,7 +200,7 @@ internal object RadioManager {
         when (message.optString("action")) {
             "request" -> {
                 val state = stateFlow.value
-                if (!radioModeEnabled || !PeerNetworkState.isRadioCapable(peerId) || activeTargetId != null ||
+                if (!PeerNetworkState.isRadioCapable(peerId) || activeTargetId != null ||
                     state.waitingPeerId != null || state.incomingRequestPeerId != null
                 ) {
                     sendControl(peerId, "reject")
