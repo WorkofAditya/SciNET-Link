@@ -171,6 +171,7 @@ internal object PeerNetworkState {
             .put("active", active)
             .put("mode", mode)
             .put("updatedAt", now)
+        seenRadioLinkEvents[event.optString("eventId")] = now
         applyRadioLinkState(event)
         val payload = event.toString()
         messageSenders.values.forEach { sender -> runCatching { sender(payload) } }
