@@ -166,6 +166,9 @@ class MainActivity : ComponentActivity() {
                     MeshGraphScreen(
                         isRadioMode = radioModeEnabled,
                         onModeChange = { enabled ->
+                            if (enabled && !radioModeEnabled) {
+                                FileTransferManager.cancelActiveTransfers(applicationContext)
+                            }
                             radioModeEnabled = enabled
                             RadioManager.setRadioMode(enabled)
                         }
@@ -461,7 +464,7 @@ private fun MeshGraphScreen(
             if (isRadioMode) "Mesh Radio" else "Mesh Transfer",
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 18.dp, end = 18.dp)
+                .padding(top = 58.dp, end = 18.dp)
                 .clickable { onModeChange(!isRadioMode) },
             color = MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.labelLarge
