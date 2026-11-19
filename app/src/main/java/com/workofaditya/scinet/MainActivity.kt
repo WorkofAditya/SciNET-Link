@@ -410,21 +410,26 @@ private fun MeshGraphScreen(
             nodes = nodes,
             links = links,
             selfId = selfId,
-            activeTransfers = transfers.filter { it.status == "transferring" },
-            meshTransferActivities = meshTransferActivities,
+            activeTransfers = if (isRadioMode) emptyList() else transfers.filter { it.status == "transferring" },
+            meshTransferActivities = if (isRadioMode) emptyList() else meshTransferActivities,
             messagePulses = messagePulses,
             radioLinks = radioLinks,
+            accentColor = MaterialTheme.colorScheme.primary,
             onPeerTap = { peer ->
                 if (peer.isSelf) {
                     if (isRadioMode) {
-                        if (!RadioManager.toggleBroadcast()) {
-                            val reason = if (PeerNetworkState.peers.isEmpty()) {
-                                "No connected devices are available for broadcast"
-                            } else {
-                                "End the current radio session first"
+                        val toggleBroadcast = {
+                            if (!RadioManager.toggleBroadcast()) {
+                                val reason = if (PeerNetworkState.radioCapablePeerIds().isEmpty()) {
+                                    "No radio-compatible connected devices are available"
+                                } else {
+                                    "End the current radio session first"
+                                }
+                                Toast.makeText(context, reason, Toast.LENGTH_SHORT).show()
                             }
-                            Toast.makeText(context, reason, Toast.LENGTH_SHORT).show()
                         }
+                        if (radioState.broadcasting) toggleBroadcast()
+                        else withMicrophonePermission(toggleBroadcast)
                     } else {
                         pendingFileBroadcast = true
                         filePicker.launch(arrayOf("*/*"))
@@ -660,6 +665,7 @@ private fun MeshGraphScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
+                    onModeChange(true)
                     withMicrophonePermission {
                         if (!RadioManager.acceptIncomingRequest(requestPeerId)) {
                             Toast.makeText(context, "Could not start the radio conversation", Toast.LENGTH_SHORT).show()
@@ -853,6 +859,7 @@ private fun MeshGraph(
     meshTransferActivities: List<MeshTransferActivity>,
     messagePulses: List<MessagePulse>,
     radioLinks: List<JSONObject>,
+    accentColor: Color,
     onPeerTap: (PeerTarget) -> Unit,
     onPeerLongPress: (PeerTarget) -> Unit,
     onSelfLongPress: () -> Unit,
@@ -1014,13 +1021,13 @@ private fun MeshGraph(
                 if (radioActive) {
                     val glowPulse = 0.14f + 0.08f * (0.5f + 0.5f * sin(animationTime / 380.0).toFloat())
                     drawLine(
-                        color = RadioAccent.copy(alpha = glowPulse),
+                        color = accentColor.copy(alpha = glowPulse),
                         start = a,
                         end = b,
                         strokeWidth = 11.dp.toPx()
                     )
                     drawLine(
-                        color = RadioAccent.copy(alpha = 0.92f),
+                        color = accentColor.copy(alpha = 0.92f),
                         start = a,
                         end = b,
                         strokeWidth = 2.1.dp.toPx()
@@ -1033,7 +1040,7 @@ private fun MeshGraph(
                     )
                 } else {
                     drawLine(
-                        color = ActiveLinkColor.copy(alpha = if (localLink) 0.78f else 0.62f),
+                        color = accentColor.copy(alpha = if (localLink) 0.78f else 0.62f),
                         start = a,
                         end = b,
                         strokeWidth = if (localLink) 1.55.dp.toPx() else 1.3.dp.toPx()
@@ -1055,7 +1062,7 @@ private fun MeshGraph(
             )
         )
         drawCircle(
-            color = PeerNodeColor.copy(alpha = 0.42f * (1f - signalPhase)),
+            color = accentColor.copy(alpha = 0.42f * (1f - signalPhase)),
             radius = (signalMaxRadius * signalPhase).coerceAtLeast(0.5f),
             center = center,
             style = Stroke(width = 1.15.dp.toPx())
@@ -1092,7 +1099,7 @@ private fun MeshGraph(
         connectionEffects.forEach { effect ->
             val point = positions[effect.id] ?: effect.position ?: return@forEach
             val progress = ((animationTime - effect.startedAt).coerceAtLeast(0L) / 850f).coerceIn(0f, 1f)
-            val effectColor = if (effect.connected) PeerNodeColor else Color(0xFFE28B83)
+            val effectColor = if (effect.connected) accentColor else Color(0xFFE28B83)
             val alpha = (1f - progress) * 0.52f
             val radius = peerRadius + 5.dp.toPx() + progress * 24.dp.toPx()
             drawCircle(
@@ -1124,7 +1131,7 @@ private fun MeshGraph(
             val isConnected = isSelf || node.optBoolean("connected")
             val nodeColor = when {
                 isSelf -> LocalNodeColor
-                isConnected -> PeerNodeColor
+                isConnected -> accentColor
                 else -> OfflineNodeColor
             }
             val radius = if (isSelf) 9.dp.toPx() else peerRadius
@@ -1143,7 +1150,7 @@ private fun MeshGraph(
                 )
             } else if (isConnected) {
                 drawCircle(
-                    color = PeerNodeColor.copy(alpha = 0.10f),
+                    color = accentColor.copy(alpha = 0.10f),
                     radius = 17.dp.toPx(),
                     center = point
                 )
