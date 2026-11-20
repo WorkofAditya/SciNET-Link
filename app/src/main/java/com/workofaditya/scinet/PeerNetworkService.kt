@@ -396,6 +396,7 @@ class PeerNetworkService : Service() {
     private val sessionRegistry = PeerSessionRegistry()
     private val connectionFeedbackRunning = AtomicBoolean(false)
     private var discoveryRefreshJob: kotlinx.coroutines.Job? = null
+    private var peerReconciliationJob: kotlinx.coroutines.Job? = null
     private var serverRetryJob: kotlinx.coroutines.Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var observedNetwork: Network? = null
@@ -457,11 +458,26 @@ class PeerNetworkService : Service() {
         if (httpServer == null) startPeerServer()
         startNetworkMonitor()
         startDiscoveryRefreshWatchdog()
+        startPeerReconciliation()
         startConnectionFeedbackMonitor()
         return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun startPeerReconciliation() {
+        if (peerReconciliationJob?.isActive == true) return
+        peerReconciliationJob = scope.launch {
+            while (isActive) {
+                for (endpoint in endpoints.values.toList()) {
+                    if (PeerNetworkState.peers[endpoint.id]?.optBoolean("connected") != true) {
+                        startPeerConnection(endpoint)
+                    }
+                }
+                delay(4000L)
+            }
+        }
+    }
 
     private fun startConnectionFeedbackMonitor() {
         if (!connectionFeedbackRunning.compareAndSet(false, true)) return
@@ -1412,6 +1428,7 @@ class PeerNetworkService : Service() {
 
     override fun onDestroy() {
         discoveryRefreshJob?.cancel()
+        peerReconciliationJob?.cancel()
         serverRetryJob?.cancel()
         networkCallback?.let { callback ->
             runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback) }
