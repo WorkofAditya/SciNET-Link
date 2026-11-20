@@ -665,6 +665,7 @@ class PeerNetworkService : Service() {
                                 resolvedAt = System.currentTimeMillis()
                             )
                             endpoints[remoteId] = endpoint
+                            sessionRegistry.markDiscovered(remoteId)
                             PeerNetworkState.knownPeers[remoteId] = JSONObject()
                                 .put("id", remoteId)
                                 .put("name", endpoint.name)
@@ -983,6 +984,7 @@ class PeerNetworkService : Service() {
                         // whose advertisement has disappeared.
                         if (PeerNetworkState.peers[lostEndpoint.id]?.optBoolean("connected") != true) {
                             connectionJobs[lostEndpoint.id]?.cancel()
+                            sessionRegistry.forget(lostEndpoint.id)
                         }
                     }
                 }
@@ -1064,7 +1066,9 @@ class PeerNetworkService : Service() {
     }
 
     private fun closePeerConnectionsForNetworkChange() {
+        val peerIds = endpoints.keys.toList()
         endpoints.clear()
+        peerIds.forEach(sessionRegistry::forget)
         PeerNetworkState.clearLiveConnections()
         sockets.values.forEach { it.cancel() }
         inboundSessionClosers.values.toList().forEach { closeSession ->
@@ -1233,6 +1237,7 @@ class PeerNetworkService : Service() {
                             resolvedAt = System.currentTimeMillis()
                         )
                         endpoints[id] = endpoint
+                        sessionRegistry.markDiscovered(id)
                         PeerNetworkState.knownPeers[id] = JSONObject()
                             .put("id", id)
                             .put("name", endpoint.name)
