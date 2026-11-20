@@ -392,6 +392,7 @@ class PeerNetworkService : Service() {
     private val nsdReregisterRequested = AtomicBoolean(false)
     private val connectionJobs = ConcurrentHashMap<String, kotlinx.coroutines.Job>()
     private val sockets = ConcurrentHashMap<String, WebSocket>()
+    private val inboundSessionClosers = ConcurrentHashMap<String, suspend () -> Unit>()
     private val connectionFeedbackRunning = AtomicBoolean(false)
     private var discoveryRefreshJob: kotlinx.coroutines.Job? = null
     private var serverRetryJob: kotlinx.coroutines.Job? = null
@@ -959,6 +960,20 @@ class PeerNetworkService : Service() {
         }
     }
 
+    private fun closePeerConnectionsForNetworkChange() {
+        endpoints.clear()
+        sockets.values.forEach { it.cancel() }
+        inboundSessionClosers.values.toList().forEach { closeSession ->
+            scope.launch {
+                try {
+                    closeSession()
+                } catch (_: Exception) {
+                    // The socket may already be closing.
+                }
+            }
+        }
+    }
+
     private fun startNetworkMonitor() {
         if (networkCallback != null) return
 
@@ -981,8 +996,7 @@ class PeerNetworkService : Service() {
                 if (previous != network && httpServer != null) {
                     // Existing sockets belong to the old network. Drop outgoing
                     // sockets and let fresh NSD results supply the new addresses.
-                    endpoints.clear()
-                    sockets.values.forEach { it.cancel() }
+                    closePeerConnectionsForNetworkChange()
                     scheduleNsdRecovery(reRegister = true)
                 }
             }
@@ -993,8 +1007,7 @@ class PeerNetworkService : Service() {
                     observedLinkAddresses = ""
                     // The active default network is gone. Discard routes tied to
                     // it and rebuild discovery when Android supplies the next one.
-                    endpoints.clear()
-                    sockets.values.forEach { it.cancel() }
+                    closePeerConnectionsForNetworkChange()
                     scheduleNsdRecovery(reRegister = true)
                 }
             }
@@ -1006,8 +1019,7 @@ class PeerNetworkService : Service() {
                 observedLinkAddresses = nextAddresses
 
                 if (changed && httpServer != null) {
-                    endpoints.clear()
-                    sockets.values.forEach { it.cancel() }
+                    closePeerConnectionsForNetworkChange()
                     scheduleNsdRecovery(reRegister = true)
                 }
             }
