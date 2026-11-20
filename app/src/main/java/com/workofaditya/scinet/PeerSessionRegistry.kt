@@ -37,6 +37,20 @@ internal class PeerSessionRegistry {
         }
     }
 
+    /**
+     * Take over a pending outbound attempt when deterministic arbitration chooses
+     * the inbound socket. The old attempt's token can no longer change this entry.
+     */
+    fun takeOver(peerId: String, state: State = State.CONNECTING): Session? {
+        if (peerId.isBlank()) return null
+        val next = Session(peerId, tokens.incrementAndGet(), state, System.currentTimeMillis())
+        while (true) {
+            val current = sessions[peerId] ?: return sessions.putIfAbsent(peerId, next)?.let { null } ?: next
+            if (current.state == State.CONNECTED) return null
+            if (sessions.replace(peerId, current, next)) return next
+        }
+    }
+
     fun markConnected(session: Session): Boolean {
         val connected = session.copy(state = State.CONNECTED, changedAt = System.currentTimeMillis())
         return sessions.replace(session.peerId, session, connected)
