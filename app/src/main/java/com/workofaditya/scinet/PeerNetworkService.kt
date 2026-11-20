@@ -313,6 +313,21 @@ internal object PeerNetworkState {
                 .put("updatedAt", now)
         }
 
+        reportedNodes.entries.removeIf { now - it.value.optLong("updatedAt", now) > 300_000L }
+        reportedLinks.entries.removeIf { now - it.value.optLong("updatedAt", now) > 120_000L }
+        if (reportedNodes.size > 512) {
+            reportedNodes.entries
+                .sortedBy { it.value.optLong("updatedAt", 0L) }
+                .take(reportedNodes.size - 512)
+                .forEach { reportedNodes.remove(it.key, it.value) }
+        }
+        if (reportedLinks.size > 1024) {
+            reportedLinks.entries
+                .sortedBy { it.value.optLong("updatedAt", 0L) }
+                .take(reportedLinks.size - 1024)
+                .forEach { reportedLinks.remove(it.key, it.value) }
+        }
+
         for ((id, node) in reportedNodes) nodes[id] = JSONObject(node.toString())
         for ((id, node) in knownPeers) {
             val current = peers[id]
@@ -663,7 +678,7 @@ class PeerNetworkService : Service() {
                                 platform = remotePlatform.ifBlank { "unknown" }.take(24),
                                 host = remoteAddress,
                                 port = advertisedPort,
-                                serviceName = null,
+                                serviceName = endpoints[remoteId]?.serviceName,
                                 resolvedAt = System.currentTimeMillis()
                             )
                             endpoints[remoteId] = endpoint
@@ -1072,7 +1087,10 @@ class PeerNetworkService : Service() {
         endpoints.clear()
         peerIds.forEach(sessionRegistry::forget)
         PeerNetworkState.clearLiveConnections()
+        connectionJobs.values.forEach { it.cancel() }
+        connectionJobs.clear()
         sockets.values.forEach { it.cancel() }
+        sockets.clear()
         inboundSessionClosers.values.toList().forEach { closeSession ->
             scope.launch {
                 try {
@@ -1466,6 +1484,13 @@ class PeerNetworkService : Service() {
                 } else {
                     break
                 }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                val retryDelay = sessionRegistry.markBackoff(session)
+                if (retryDelay > 0L && isActive && endpoints.containsKey(peer.id)) {
+                    delay(retryDelay)
                 }
             } finally {
                 // Also runs when network changes cancel a dial while it is waiting
