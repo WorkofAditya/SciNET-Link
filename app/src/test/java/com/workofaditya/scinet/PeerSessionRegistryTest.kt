@@ -28,6 +28,7 @@ class PeerSessionRegistryTest {
         assertFalse(registry.markDiscovered("peer-1"))
         assertEquals(PeerSessionRegistry.State.CONNECTING, registry.current("peer-1")?.state)
         assertTrue(registry.release(attempt))
+        assertTrue(registry.markDiscovered("peer-1"))
         assertTrue(registry.forget("peer-1"))
     }
 
