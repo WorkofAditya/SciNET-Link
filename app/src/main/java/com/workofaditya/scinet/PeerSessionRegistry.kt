@@ -68,6 +68,40 @@ internal class PeerSessionRegistry {
         }
     }
 
+    fun markDiscovered(peerId: String): Boolean {
+        if (peerId.isBlank()) return false
+        while (true) {
+            val current = sessions[peerId]
+            if (current != null && current.state != State.DISCOVERED) return false
+            val discovered = Session(
+                peerId = peerId,
+                token = current?.token ?: tokens.incrementAndGet(),
+                direction = Direction.OUTBOUND,
+                state = State.DISCOVERED,
+                changedAt = System.currentTimeMillis(),
+                failures = current?.failures ?: 0
+            )
+            if (current == null) {
+                if (sessions.putIfAbsent(peerId, discovered) == null) return true
+            } else if (sessions.replace(peerId, current, discovered)) {
+                return true
+            }
+        }
+    }
+
+    fun forget(peerId: String): Boolean {
+        var removed = false
+        sessions.computeIfPresent(peerId) { _, current ->
+            if (current.state == State.DISCOVERED || current.state == State.BACKOFF) {
+                removed = true
+                null
+            } else {
+                current
+            }
+        }
+        return removed
+    }
+
     /**
      * An inbound connection may replace an unfinished outbound attempt only
      * after the caller has applied the deterministic ID arbitration rule.
