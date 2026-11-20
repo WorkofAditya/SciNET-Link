@@ -1,34 +1,65 @@
 package com.workofaditya.scinet
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Owns the lifecycle of a single peer connection.
+ * The single owner of connection attempts for each peer.
  *
- * The token returned by claim() belongs to that attempt. A later attempt can
- * replace it, and callbacks from the old attempt can only release their own token.
+ * Every attempt gets a token. Once another attempt takes ownership, callbacks
+ * carrying the old token can no longer change or release the peer's state.
  */
 internal class PeerSessionRegistry {
     enum class State { DISCOVERED, CONNECTING, CONNECTED, BACKOFF }
+    enum class Direction { INBOUND, OUTBOUND }
 
     data class Session(
         val peerId: String,
         val token: Long,
+        val direction: Direction,
         val state: State,
-        val changedAt: Long
+        val changedAt: Long,
+        val failures: Int = 0,
+        val retryAt: Long = 0L
     )
 
     private val sessions = ConcurrentHashMap<String, Session>()
     private val tokens = AtomicLong()
 
-    fun claim(peerId: String, state: State = State.CONNECTING): Session? {
+    companion object {
+        /**
+         * The lower ID is the only side allowed to open a socket. This gives
+         * both devices the same answer even when discovery arrives at different
+         * times or both devices see each other simultaneously.
+         */
+        fun shouldInitiate(localId: String, remoteId: String): Boolean =
+            localId.isNotBlank() && remoteId.isNotBlank() && localId < remoteId
+    }
+
+    fun claim(peerId: String, direction: Direction): Session? {
         if (peerId.isBlank()) return null
-        val next = Session(peerId, tokens.incrementAndGet(), state, System.currentTimeMillis())
+
         while (true) {
+            val now = System.currentTimeMillis()
             val current = sessions[peerId]
-            if (current?.state == State.CONNECTED) return null
-            if (current?.state == State.CONNECTING) return null
+            if (current != null) {
+                when (current.state) {
+                    State.CONNECTING, State.CONNECTED -> return null
+                    State.BACKOFF -> if (now < current.retryAt) return null
+                    State.DISCOVERED -> Unit
+                }
+            }
+
+            val next = Session(
+                peerId = peerId,
+                token = tokens.incrementAndGet(),
+                direction = direction,
+                state = State.CONNECTING,
+                changedAt = now,
+                failures = current?.failures ?: 0
+            )
+
             if (current == null) {
                 if (sessions.putIfAbsent(peerId, next) == null) return next
             } else if (sessions.replace(peerId, current, next)) {
@@ -38,41 +69,85 @@ internal class PeerSessionRegistry {
     }
 
     /**
-     * Take over a pending outbound attempt when deterministic arbitration chooses
-     * the inbound socket. The old attempt's token can no longer change this entry.
+     * An inbound connection may replace an unfinished outbound attempt only
+     * after the caller has applied the deterministic ID arbitration rule.
      */
-    fun takeOver(peerId: String, state: State = State.CONNECTING): Session? {
+    fun takeOver(peerId: String, direction: Direction): Session? {
         if (peerId.isBlank()) return null
-        val next = Session(peerId, tokens.incrementAndGet(), state, System.currentTimeMillis())
+
+        val next = Session(
+            peerId = peerId,
+            token = tokens.incrementAndGet(),
+            direction = direction,
+            state = State.CONNECTING,
+            changedAt = System.currentTimeMillis()
+        )
+
         while (true) {
-            val current = sessions[peerId] ?: return sessions.putIfAbsent(peerId, next)?.let { null } ?: next
+            val current = sessions[peerId]
+            if (current == null) {
+                if (sessions.putIfAbsent(peerId, next) == null) return next
+                continue
+            }
             if (current.state == State.CONNECTED) return null
             if (sessions.replace(peerId, current, next)) return next
         }
     }
 
     fun markConnected(session: Session): Boolean {
-        val connected = session.copy(state = State.CONNECTED, changedAt = System.currentTimeMillis())
-        val current = sessions[session.peerId] ?: return false
-        if (current.token != session.token) return false
-        return sessions.replace(session.peerId, current, connected)
+        while (true) {
+            val current = sessions[session.peerId] ?: return false
+            if (current.token != session.token || current.state == State.CONNECTED) return false
+            val connected = current.copy(
+                state = State.CONNECTED,
+                changedAt = System.currentTimeMillis(),
+                failures = 0,
+                retryAt = 0L
+            )
+            if (sessions.replace(session.peerId, current, connected)) return true
+        }
     }
 
-    fun markBackoff(session: Session): Boolean {
-        val backoff = session.copy(state = State.BACKOFF, changedAt = System.currentTimeMillis())
-        val current = sessions[session.peerId] ?: return false
-        if (current.token != session.token) return false
-        return sessions.replace(session.peerId, current, backoff)
+    /**
+     * Records a failed attempt and returns its bounded retry delay.
+     * Backoff grows from roughly one second to thirty seconds, with a small
+     * jitter so a group of peers does not retry in lockstep.
+     */
+    fun markBackoff(session: Session): Long {
+        while (true) {
+            val current = sessions[session.peerId] ?: return 0L
+            if (current.token != session.token) return 0L
+
+            val failures = (current.failures + 1).coerceAtMost(10)
+            val baseDelay = (1_000L shl (failures - 1).coerceAtMost(5)).coerceAtMost(30_000L)
+            val jitter = ThreadLocalRandom.current().nextLong((baseDelay / 5L).coerceAtLeast(1L))
+            val retryDelay = (baseDelay - baseDelay / 10L + jitter).coerceAtMost(30_000L)
+            val now = System.currentTimeMillis()
+            val backoff = current.copy(
+                state = State.BACKOFF,
+                changedAt = now,
+                failures = failures,
+                retryAt = now + retryDelay
+            )
+            if (sessions.replace(session.peerId, current, backoff)) return retryDelay
+        }
     }
+
+    fun isCurrent(session: Session): Boolean =
+        sessions[session.peerId]?.token == session.token
 
     fun release(session: Session): Boolean {
-        val current = sessions[session.peerId] ?: return false
-        return current.token == session.token && sessions.remove(session.peerId, current)
+        while (true) {
+            val current = sessions[session.peerId] ?: return false
+            if (current.token != session.token) return false
+            if (sessions.remove(session.peerId, current)) return true
+        }
     }
 
     fun current(peerId: String): Session? = sessions[peerId]
 
-    fun connected(peerId: String): Boolean = sessions[peerId]?.state == State.CONNECTED
+    fun connected(peerId: String): Boolean =
+        sessions[peerId]?.state == State.CONNECTED
 
     fun snapshot(): Map<String, Session> = sessions.toMap()
 }
