@@ -393,6 +393,7 @@ class PeerNetworkService : Service() {
     private val connectionJobs = ConcurrentHashMap<String, kotlinx.coroutines.Job>()
     private val sockets = ConcurrentHashMap<String, WebSocket>()
     private val inboundSessionClosers = ConcurrentHashMap<String, suspend () -> Unit>()
+    private val sessionRegistry = PeerSessionRegistry()
     private val connectionFeedbackRunning = AtomicBoolean(false)
     private var discoveryRefreshJob: kotlinx.coroutines.Job? = null
     private var serverRetryJob: kotlinx.coroutines.Job? = null
@@ -624,11 +625,18 @@ class PeerNetworkService : Service() {
                             close(CloseReason(CloseReason.Codes.NORMAL, "Peer is already connected"))
                             return@webSocket
                         }
-                        if (remoteId < deviceId) {
-                            // A preferred inbound connection supersedes this device's
-                            // fallback dial attempt, if one was running.
+                        val session = if (remoteId < deviceId) {
+                            // Lower local ID prefers the incoming socket. Replace the
+                            // pending dial lease so its callbacks become harmless.
                             outboundAttempt?.cancel()
                             sockets.remove(remoteId)?.cancel()
+                            sessionRegistry.takeOver(remoteId)
+                        } else {
+                            sessionRegistry.claim(remoteId)
+                        }
+                        if (session == null) {
+                            close(CloseReason(CloseReason.Codes.NORMAL, "Peer session already owned"))
+                            return@webSocket
                         }
 
                         val remoteCapabilities = hello.optJSONArray("capabilities") ?: org.json.JSONArray()
@@ -649,6 +657,7 @@ class PeerNetworkService : Service() {
                             close(CloseReason(CloseReason.Codes.GOING_AWAY, "Local network changed"))
                         }
                         inboundSessionClosers[remoteId] = closeSession
+                        sessionRegistry.markConnected(session)
                         PeerNetworkState.peers[remoteId] = peerRecord
                         PeerNetworkState.knownPeers[remoteId] =
                             JSONObject(peerRecord.toString()).put("updatedAt", System.currentTimeMillis())
@@ -767,6 +776,7 @@ class PeerNetworkService : Service() {
                             outgoingText.close()
                             outgoingAudio.close()
                             inboundSessionClosers.remove(remoteId, closeSession)
+                            sessionRegistry.release(session)
                             val removed = PeerNetworkState.peers.remove(remoteId, peerRecord)
                             PeerNetworkState.unregisterMessageSender(
                                 remoteId, textSender, binarySender.takeIf { remoteSupportsRadio }
@@ -1154,10 +1164,11 @@ class PeerNetworkService : Service() {
 
     @Synchronized
     private fun startPeerConnection(peer: PeerEndpoint) {
-        // Normally the lower ID initiates. Either side may dial as a fallback
-        // when discovery is asymmetric, but an already-connected peer wins.
+        // Discovery can repeatedly report the same peer. The registry owns the
+        // attempt so callbacks from replaced sockets cannot claim it again.
         if (PeerNetworkState.peers[peer.id]?.optBoolean("connected") == true) return
         if (connectionJobs[peer.id]?.isActive == true) return
+        val session = sessionRegistry.claim(peer.id) ?: return
 
         lateinit var connectionJob: kotlinx.coroutines.Job
         connectionJob = scope.launch(start = CoroutineStart.LAZY) {
@@ -1246,6 +1257,7 @@ class PeerNetworkService : Service() {
                                     .put("lastSeen", System.currentTimeMillis())
                                     .put("latencyMs", -1L)
                                 connectionRecord = record
+                                sessionRegistry.markConnected(session)
                                 PeerNetworkState.peers[peer.id] = record
                                 PeerNetworkState.knownPeers[peer.id] =
                                     JSONObject(record.toString()).put("updatedAt", System.currentTimeMillis())
@@ -1338,11 +1350,13 @@ class PeerNetworkService : Service() {
                     socket.cancel()
                     clearConnectionState()
                 }
+                sessionRegistry.markBackoff(session)
                 if (isActive && endpoints.containsKey(peer.id)) delay(3.seconds)
                 }
             } finally {
                 // Also runs when network changes cancel a dial while it is waiting
                 // for a handshake, preventing dead jobs from occupying the peer slot.
+                sessionRegistry.release(session)
                 connectionJobs.remove(peer.id, connectionJob)
                 if (isActive) {
                     endpoints[peer.id]?.let { latest -> startPeerConnection(latest) }
