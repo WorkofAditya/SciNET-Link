@@ -80,6 +80,8 @@ private const val PEER_NOTIFICATION_ID = 8765
 private const val NSD_RESOLUTION_TIMEOUT_MS = 10000L
 private const val NSD_DISCOVERY_REFRESH_MS = 60000L
 private const val PEER_ENDPOINT_LOSS_GRACE_MS = 30000L
+private const val PEER_ENDPOINT_TTL_MS = 120000L
+private const val PEER_FALLBACK_ENDPOINT_TTL_MS = 60000L
 private const val PEER_HEARTBEAT_TIMEOUT_MS = 25000L
 
 internal object PeerNetworkState {
@@ -501,10 +503,21 @@ class PeerNetworkService : Service() {
         if (peerReconciliationJob?.isActive == true) return
         peerReconciliationJob = scope.launch {
             while (isActive) {
+                val now = System.currentTimeMillis()
                 for (endpoint in endpoints.values.toList()) {
-                    if (PeerNetworkState.peers[endpoint.id]?.optBoolean("connected") != true) {
-                        startPeerConnection(endpoint)
+                    val connected = PeerNetworkState.peers[endpoint.id]?.optBoolean("connected") == true
+                    val endpointTtl = if (endpoint.serviceName == null) {
+                        PEER_FALLBACK_ENDPOINT_TTL_MS
+                    } else {
+                        PEER_ENDPOINT_TTL_MS
                     }
+                    if (!connected && now - endpoint.resolvedAt > endpointTtl) {
+                        endpoints.remove(endpoint.id, endpoint)
+                        sessionRegistry.forget(endpoint.id)
+                        connectionJobs[endpoint.id]?.cancel()
+                        continue
+                    }
+                    if (!connected) startPeerConnection(endpoint)
                 }
                 delay(4000L)
             }
@@ -1455,7 +1468,10 @@ class PeerNetworkService : Service() {
                     if (!connected) {
                         socket.cancel()
                     } else {
-                        while (isActive && !closed.isCompleted && endpoints.containsKey(peer.id)) {
+                        while (isActive && !closed.isCompleted &&
+                            (endpoints.containsKey(peer.id) ||
+                                PeerNetworkState.peers[peer.id]?.optBoolean("connected") == true)
+                        ) {
                             delay(5.seconds)
                             if (System.currentTimeMillis() - lastHeartbeatAckAt.get() > PEER_HEARTBEAT_TIMEOUT_MS) {
                                 socket.cancel()
@@ -1569,11 +1585,9 @@ class PeerNetworkService : Service() {
         endpoints.clear()
         sockets.values.forEach { it.close(1001, "SciNET node stopped") }
         sockets.clear()
-        inboundSessionClosers.values.toList().forEach { closeSession ->
-            scope.launch { runCatching { closeSession() } }
-        }
         connectionJobs.values.forEach { it.cancel() }
         runCatching { httpServer?.stop(250, 1000) }
+        inboundSessionClosers.clear()
         multicastLock?.let { lock -> if (lock.isHeld) lock.release() }
         scope.cancel()
         httpClient.dispatcher.executorService.shutdown()
