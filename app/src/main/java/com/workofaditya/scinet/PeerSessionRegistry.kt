@@ -179,6 +179,12 @@ internal class PeerSessionRegistry {
         }
     }
 
+    fun invalidate(peerId: String): Session? = sessions.remove(peerId)
+
+    fun invalidateAll() {
+        sessions.clear()
+    }
+
     fun current(peerId: String): Session? = sessions[peerId]
 
     fun connected(peerId: String): Boolean =
