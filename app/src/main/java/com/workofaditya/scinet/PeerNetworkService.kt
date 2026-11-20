@@ -673,7 +673,10 @@ class PeerNetworkService : Service() {
                             close(CloseReason(CloseReason.Codes.GOING_AWAY, "Local network changed"))
                         }
                         inboundSessionClosers[remoteId] = closeSession
-                        sessionRegistry.markConnected(session)
+                        if (!sessionRegistry.markConnected(session)) {
+                            close(CloseReason(CloseReason.Codes.NORMAL, "Peer session ownership changed"))
+                            return@webSocket
+                        }
                         PeerNetworkState.peers[remoteId] = peerRecord
                         PeerNetworkState.knownPeers[remoteId] =
                             JSONObject(peerRecord.toString()).put("updatedAt", System.currentTimeMillis())
@@ -1273,7 +1276,11 @@ class PeerNetworkService : Service() {
                                     .put("lastSeen", System.currentTimeMillis())
                                     .put("latencyMs", -1L)
                                 connectionRecord = record
-                                sessionRegistry.markConnected(session)
+                                if (!sessionRegistry.markConnected(session)) {
+                                    webSocket.cancel()
+                                    opened.complete(false)
+                                    return
+                                }
                                 PeerNetworkState.peers[peer.id] = record
                                 PeerNetworkState.knownPeers[peer.id] =
                                     JSONObject(record.toString()).put("updatedAt", System.currentTimeMillis())
