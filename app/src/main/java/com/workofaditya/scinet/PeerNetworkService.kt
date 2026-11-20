@@ -38,6 +38,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.selects.select
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -74,8 +77,8 @@ internal fun updateRadioMicrophoneForeground(context: Context, active: Boolean) 
 
 private const val PEER_CHANNEL_ID = "scinet-mesh-network"
 private const val PEER_NOTIFICATION_ID = 8765
-private const val NSD_RESOLUTION_TIMEOUT_MS = 15000L
-private const val NSD_DISCOVERY_REFRESH_MS = 180000L
+private const val NSD_RESOLUTION_TIMEOUT_MS = 10000L
+private const val NSD_DISCOVERY_REFRESH_MS = 60000L
 
 internal object PeerNetworkState {
     @Volatile var localDeviceId: String = ""
@@ -150,9 +153,18 @@ internal object PeerNetworkState {
         binarySenders[peerId] = sender
     }
 
-    fun unregisterMessageSender(peerId: String) {
-        messageSenders.remove(peerId)
-        binarySenders.remove(peerId)
+    fun unregisterMessageSender(
+        peerId: String,
+        expectedMessageSender: ((String) -> Boolean)? = null,
+        expectedBinarySender: ((ByteArray) -> Boolean)? = null
+    ) {
+        if (expectedMessageSender == null && expectedBinarySender == null) {
+            messageSenders.remove(peerId)
+            binarySenders.remove(peerId)
+            return
+        }
+        expectedMessageSender?.let { messageSenders.remove(peerId, it) }
+        expectedBinarySender?.let { binarySenders.remove(peerId, it) }
     }
 
     fun isRadioCapable(peerId: String): Boolean =
@@ -593,9 +605,15 @@ class PeerNetworkService : Service() {
 
                         if (hello?.optString("type") != "hello" ||
                             remoteId.isBlank() || remoteId.length > 64 ||
-                            remoteId == deviceId || version != PEER_PROTOCOL_VERSION
+                            remoteId == deviceId || remoteId >= deviceId ||
+                            version != PEER_PROTOCOL_VERSION
                         ) {
                             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Invalid SciNET peer hello"))
+                            return@webSocket
+                        }
+
+                        if (PeerNetworkState.peers[remoteId]?.optBoolean("connected") == true) {
+                            close(CloseReason(CloseReason.Codes.NORMAL, "Peer is already connected"))
                             return@webSocket
                         }
 
@@ -815,18 +833,11 @@ class PeerNetworkService : Service() {
                 queuedServiceNames.remove(service.serviceName)
                 resolutionAttempts.remove(service.serviceName)
 
-                val shortId = service.serviceName.substringAfter("SciNET-", "")
-                    .takeIf { it.isNotBlank() }
-                if (shortId != null) {
-                    val peerId = endpoints.keys.firstOrNull { it.startsWith(shortId, ignoreCase = true) }
-                    if (peerId != null) {
-                        endpoints.remove(peerId)
-                        PeerNetworkState.knownPeers[peerId]
-                            ?.put("connected", false)
-                            ?.put("updatedAt", System.currentTimeMillis())
-                        sockets[peerId]?.cancel()
-                    }
-                }
+                // NSD lost callbacks are not proof that a live WebSocket is dead.
+                // Android can briefly lose an mDNS advertisement while the peer
+                // and its LAN endpoint are still reachable. Keep the endpoint so
+                // the connection loop can retry, and let a fresh resolution
+                // replace its address when the service is found again.
             }
         }
 
@@ -936,6 +947,11 @@ class PeerNetworkService : Service() {
                 if (observedNetwork == network) {
                     observedNetwork = null
                     observedLinkAddresses = ""
+                    // The active default network is gone. Discard routes tied to
+                    // it and rebuild discovery when Android supplies the next one.
+                    endpoints.clear()
+                    sockets.values.forEach { it.cancel() }
+                    scheduleNsdRecovery(reRegister = true)
                 }
             }
 
@@ -1073,6 +1089,7 @@ class PeerNetworkService : Service() {
         }
     }
 
+    @Synchronized
     private fun startPeerConnection(peer: PeerEndpoint) {
         // The lower stable ID dials; the other node accepts that incoming socket.
         if (deviceId >= peer.id) return
