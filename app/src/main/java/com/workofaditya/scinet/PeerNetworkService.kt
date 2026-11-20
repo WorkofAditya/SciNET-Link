@@ -249,6 +249,8 @@ internal object PeerNetworkState {
     }
 
     fun clearLiveConnections() {
+        // Notify active radio sessions before removing their transport senders.
+        peers.keys.toList().forEach(RadioManager::onPeerDisconnected)
         peers.clear()
         messageSenders.clear()
         binarySenders.clear()
