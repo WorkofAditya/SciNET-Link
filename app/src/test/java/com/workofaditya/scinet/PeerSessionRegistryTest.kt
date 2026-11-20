@@ -19,6 +19,27 @@ class PeerSessionRegistryTest {
     }
 
     @Test
+    fun discoveryIsTrackedWithoutOverwritingAnActiveSession() {
+        val registry = PeerSessionRegistry()
+        assertTrue(registry.markDiscovered("peer-1"))
+        assertEquals(PeerSessionRegistry.State.DISCOVERED, registry.current("peer-1")?.state)
+
+        val attempt = registry.claim("peer-1", PeerSessionRegistry.Direction.OUTBOUND)!!
+        assertFalse(registry.markDiscovered("peer-1"))
+        assertEquals(PeerSessionRegistry.State.CONNECTING, registry.current("peer-1")?.state)
+        assertTrue(registry.release(attempt))
+        assertTrue(registry.forget("peer-1"))
+    }
+
+    @Test
+    fun connectedTransitionIsIdempotentForTheCurrentOwner() {
+        val registry = PeerSessionRegistry()
+        val session = registry.claim("peer-1", PeerSessionRegistry.Direction.OUTBOUND)!!
+        assertTrue(registry.markConnected(session))
+        assertTrue(registry.markConnected(session))
+    }
+
+    @Test
     fun onlyOneConcurrentAttemptCanOwnAPeer() {
         val registry = PeerSessionRegistry()
         val executor = Executors.newFixedThreadPool(12)
