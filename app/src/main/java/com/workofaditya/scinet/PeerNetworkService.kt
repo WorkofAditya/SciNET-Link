@@ -1121,6 +1121,11 @@ class PeerNetworkService : Service() {
     }
 
     private fun closePeerConnectionsForNetworkChange() {
+        resolutionGeneration.incrementAndGet()
+        serviceResolutionQueue.clear()
+        queuedServiceNames.clear()
+        resolutionAttempts.clear()
+        resolvingService.set(false)
         val peerIds = endpoints.keys.toList()
         endpoints.clear()
         knownServiceInfos.clear()
@@ -1199,8 +1204,14 @@ class PeerNetworkService : Service() {
         }
     }
 
-    private fun retryServiceResolution(service: NsdServiceInfo, generation: Long) {
-        if (generation != resolutionGeneration.get()) return
+    private fun retryServiceResolution(
+        service: NsdServiceInfo,
+        generation: Long,
+        serviceGeneration: Long
+    ) {
+        if (generation != resolutionGeneration.get() ||
+            serviceGenerations[service.serviceName] != serviceGeneration
+        ) return
         val attempts = resolutionAttempts.merge(service.serviceName, 1) { previous, oneMore ->
             previous + oneMore
         } ?: 1
@@ -1213,7 +1224,9 @@ class PeerNetworkService : Service() {
 
         scope.launch {
             delay(1200L * attempts)
-            if (!isActive || generation != resolutionGeneration.get()) return@launch
+            if (!isActive || generation != resolutionGeneration.get() ||
+                serviceGenerations[service.serviceName] != serviceGeneration
+            ) return@launch
             if (queuedServiceNames.add(service.serviceName)) {
                 serviceResolutionQueue.add(service)
                 resolveNextService()
@@ -1230,6 +1243,7 @@ class PeerNetworkService : Service() {
         }
 
         val generation = resolutionGeneration.get()
+        val serviceGeneration = serviceGenerations[service.serviceName] ?: return
         val finished = AtomicBoolean(false)
         lateinit var timeoutJob: kotlinx.coroutines.Job
 
@@ -1240,7 +1254,9 @@ class PeerNetworkService : Service() {
 
             queuedServiceNames.remove(service.serviceName)
             resolvingService.set(false)
-            if (retry) retryServiceResolution(service, generation)
+            if (retry && serviceGenerations[service.serviceName] == serviceGeneration) {
+                retryServiceResolution(service, generation, serviceGeneration)
+            }
             resolveNextService()
         }
 
@@ -1257,6 +1273,10 @@ class PeerNetworkService : Service() {
 
                 override fun onServiceResolved(info: NsdServiceInfo) {
                     if (finished.get() || generation != resolutionGeneration.get()) return
+                    if (serviceGenerations[service.serviceName] != serviceGeneration) {
+                        finishResolution(retry = false)
+                        return
+                    }
                     var retry = false
                     try {
                         val id = info.attributes["id"]?.toString(Charsets.UTF_8).orEmpty()
