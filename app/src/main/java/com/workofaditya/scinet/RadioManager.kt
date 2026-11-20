@@ -17,6 +17,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -53,6 +55,11 @@ internal object RadioManager {
     private val sequence = AtomicLong(0L)
     private val lastSequences = ConcurrentHashMap<String, Long>()
     private val stateFlow = MutableStateFlow(RadioUiState())
+    private val playbackQueue = Channel<ByteArray>(
+        capacity = 12,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    private var playbackJob: Job? = null
     val state: StateFlow<RadioUiState> = stateFlow
 
     @Volatile private var appContext: Context? = null
@@ -111,6 +118,13 @@ internal object RadioManager {
 
     fun initialize(context: Context) {
         appContext = context.applicationContext
+        if (playbackJob?.isActive != true) {
+            playbackJob = scope.launch(Dispatchers.IO) {
+                for (pcm in playbackQueue) {
+                    if (isActive) playPcm(pcm)
+                }
+            }
+        }
         if (receiveMonitorJob?.isActive == true) return
         receiveMonitorJob = scope.launch {
             while (isActive) {
@@ -142,7 +156,8 @@ internal object RadioManager {
             return true
         }
         if (stateFlow.value.activePeerId != null || stateFlow.value.waitingPeerId != null || stateFlow.value.incomingRequestPeerId != null) return false
-        if (PeerNetworkState.radioCapablePeerIds().isEmpty()) return false
+        // Broadcasting is a local microphone session, not a peer-count-dependent call.
+        // Frames are sent to whoever is connected now and to peers that join later.
         return startAudioSession(targetPeerId = null)
     }
 
@@ -271,7 +286,6 @@ internal object RadioManager {
     private fun startAudioSession(targetPeerId: String?): Boolean {
         val context = appContext ?: return false
         synchronized(sessionLock) {
-            if (targetPeerId == null && PeerNetworkState.peers.isEmpty()) return false
             releaseAudioResourcesLocked()
 
             val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -411,12 +425,12 @@ internal object RadioManager {
             lastBroadcastAt = System.currentTimeMillis()
             lastBroadcastSource = packet.sourceId
             stateFlow.update { it.copy(receivingBroadcastFrom = packet.sourceId) }
-            playPcm(packet.pcm)
+            playbackQueue.trySend(packet.pcm)
         } else if (
             packet.targetId == PeerNetworkState.localDeviceId &&
             stateFlow.value.activePeerId == packet.sourceId
         ) {
-            playPcm(packet.pcm)
+            playbackQueue.trySend(packet.pcm)
         }
     }
 
@@ -568,7 +582,7 @@ internal object RadioManager {
 
     private fun releasePlaybackOnly() {
         synchronized(sessionLock) {
-            if (activeTargetId != null) return
+            if (activeTargetId != null || stateFlow.value.broadcasting) return
             synchronized(playbackLock) {
                 player?.let { runCatching { if (it.playState == AudioTrack.PLAYSTATE_PLAYING) it.stop() }; runCatching { it.release() } }
                 player = null
