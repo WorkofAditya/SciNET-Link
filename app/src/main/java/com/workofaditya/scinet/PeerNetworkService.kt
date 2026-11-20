@@ -38,7 +38,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
 import okhttp3.OkHttpClient
@@ -61,6 +60,8 @@ import kotlin.time.Duration.Companion.seconds
 private const val PEER_PORT = 8765
 private const val PEER_SERVICE_TYPE = "_scinet._tcp."
 private const val PEER_PROTOCOL_VERSION = 2
+private const val RADIO_CAPABILITY_LEGACY = "radio-pcm16-v1"
+private const val RADIO_CAPABILITY_HIGH_QUALITY = "radio-pcm24k-v2"
 private const val ACTION_RADIO_MICROPHONE_ACTIVE = "com.workofaditya.scinet.RADIO_MICROPHONE_ACTIVE"
 private const val ACTION_RADIO_MICROPHONE_STOPPED = "com.workofaditya.scinet.RADIO_MICROPHONE_STOPPED"
 
@@ -173,6 +174,9 @@ internal object PeerNetworkState {
 
     fun isRadioCapable(peerId: String): Boolean =
         peers[peerId]?.optBoolean("radioCapable") == true
+
+    fun supportsHighQualityRadio(peerId: String): Boolean =
+        peers[peerId]?.optBoolean("radioHighQuality") == true
 
     fun radioCapablePeerIds(): Set<String> =
         peers.entries.filter { it.value.optBoolean("radioCapable") }.map { it.key }.toSet()
@@ -752,12 +756,17 @@ class PeerNetworkService : Service() {
 
                         try {
                             val remoteCapabilities = hello.optJSONArray("capabilities") ?: org.json.JSONArray()
-                            remoteSupportsRadio = (0 until remoteCapabilities.length()).any {
-                                remoteCapabilities.optString(it) == "radio-pcm16-v1"
+                            val remoteSupportsHighQualityRadio = (0 until remoteCapabilities.length()).any {
+                                remoteCapabilities.optString(it) == RADIO_CAPABILITY_HIGH_QUALITY
                             }
+                            remoteSupportsRadio = remoteSupportsHighQualityRadio ||
+                                (0 until remoteCapabilities.length()).any {
+                                    remoteCapabilities.optString(it) == RADIO_CAPABILITY_LEGACY
+                                }
                             val record = JSONObject()
                                 .put("id", remoteId)
                                 .put("radioCapable", remoteSupportsRadio)
+                                .put("radioHighQuality", remoteSupportsHighQualityRadio)
                                 .put("name", remoteName.ifBlank { "SciNET device" }.take(80))
                                 .put("platform", remotePlatform.ifBlank { "unknown" }.take(24))
                                 .put("host", remoteAddress)
@@ -783,14 +792,11 @@ class PeerNetworkService : Service() {
                                 JSONObject(record.toString()).put("updatedAt", System.currentTimeMillis())
                             PeerNetworkState.mergeTopology(hello.optJSONObject("topology"))
 
-                            // Control messages stay ordered and bounded. Audio is
-                            // deliberately lossy under pressure so old frames do not queue.
+                            // Control messages stay ordered and bounded. Audio uses
+                            // a non-dropping queue; WebSocket/TCP preserves frame order.
                             val textChannel = Channel<String>(capacity = 256)
                             outgoingText = textChannel
-                            val audioChannel = Channel<ByteArray>(
-                                capacity = 8,
-                                onBufferOverflow = BufferOverflow.DROP_OLDEST
-                            )
+                            val audioChannel = Channel<ByteArray>(Channel.UNLIMITED)
                             outgoingAudio = audioChannel
 
                             val sendText: (String) -> Boolean = { payload ->
@@ -816,7 +822,7 @@ class PeerNetworkService : Service() {
                                         .put("deviceId", deviceId)
                                         .put("deviceName", deviceName)
                                         .put("platform", "android")
-                                        .put("capabilities", org.json.JSONArray(listOf("mesh-v2", "topology-v1", "file-transfer-v1", "text-v1", "radio-pcm16-v1")))
+                                        .put("capabilities", org.json.JSONArray(listOf("mesh-v2", "topology-v1", "file-transfer-v1", "text-v1", RADIO_CAPABILITY_LEGACY, RADIO_CAPABILITY_HIGH_QUALITY)))
                                         .put("topology", PeerNetworkState.topology())
                                         .toString()
                                 )
@@ -1393,10 +1399,7 @@ class PeerNetworkService : Service() {
                 val currentPeer = endpoints[peer.id] ?: break
                 val opened = CompletableDeferred<Boolean>()
                 val closed = CompletableDeferred<Unit>()
-                val audioQueue = Channel<ByteArray>(
-                    capacity = 8,
-                    onBufferOverflow = BufferOverflow.DROP_OLDEST
-                )
+                val audioQueue = Channel<ByteArray>(Channel.UNLIMITED)
                 var audioWriterJob: kotlinx.coroutines.Job? = null
                 var connectionRecord: JSONObject? = null
                 var registeredMessageSender: ((String) -> Boolean)? = null
@@ -1439,7 +1442,7 @@ class PeerNetworkService : Service() {
                                 .put("deviceName", deviceName)
                                 .put("platform", "android")
                                 .put("port", PEER_PORT)
-                                .put("capabilities", org.json.JSONArray(listOf("mesh-v2", "topology-v1", "file-transfer-v1", "text-v1", "radio-pcm16-v1")))
+                                .put("capabilities", org.json.JSONArray(listOf("mesh-v2", "topology-v1", "file-transfer-v1", "text-v1", RADIO_CAPABILITY_LEGACY, RADIO_CAPABILITY_HIGH_QUALITY)))
                                 .put("topology", PeerNetworkState.topology())
                                 .toString()
                         )
@@ -1482,12 +1485,17 @@ class PeerNetworkService : Service() {
                                     return
                                 }
                                 val peerCapabilities = message.optJSONArray("capabilities") ?: org.json.JSONArray()
-                                val peerSupportsRadio = (0 until peerCapabilities.length()).any {
-                                    peerCapabilities.optString(it) == "radio-pcm16-v1"
+                                val peerSupportsHighQualityRadio = (0 until peerCapabilities.length()).any {
+                                    peerCapabilities.optString(it) == RADIO_CAPABILITY_HIGH_QUALITY
                                 }
+                                val peerSupportsRadio = peerSupportsHighQualityRadio ||
+                                    (0 until peerCapabilities.length()).any {
+                                        peerCapabilities.optString(it) == RADIO_CAPABILITY_LEGACY
+                                    }
                                 val record = JSONObject()
                                     .put("id", peer.id)
                                     .put("radioCapable", peerSupportsRadio)
+                                    .put("radioHighQuality", peerSupportsHighQualityRadio)
                                     .put("name", message.optString("deviceName", currentPeer.name))
                                     .put("platform", message.optString("platform", currentPeer.platform))
                                     .put("host", currentPeer.host)
