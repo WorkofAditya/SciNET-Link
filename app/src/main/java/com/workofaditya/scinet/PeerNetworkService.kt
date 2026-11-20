@@ -79,6 +79,8 @@ private const val PEER_CHANNEL_ID = "scinet-mesh-network"
 private const val PEER_NOTIFICATION_ID = 8765
 private const val NSD_RESOLUTION_TIMEOUT_MS = 10000L
 private const val NSD_DISCOVERY_REFRESH_MS = 60000L
+private const val PEER_ENDPOINT_LOSS_GRACE_MS = 30000L
+private const val PEER_HEARTBEAT_TIMEOUT_MS = 25000L
 
 internal object PeerNetworkState {
     @Volatile var localDeviceId: String = ""
@@ -246,6 +248,17 @@ internal object PeerNetworkState {
         )
     }
 
+    fun clearLiveConnections() {
+        peers.clear()
+        messageSenders.clear()
+        binarySenders.clear()
+        val now = System.currentTimeMillis()
+        knownPeers.values.forEach { peer ->
+            peer.put("connected", false)
+            peer.put("updatedAt", now)
+        }
+    }
+
     private fun linkKey(a: String, b: String): String = listOf(a, b).sorted().joinToString("|")
 
     fun mergeTopology(topology: JSONObject?) {
@@ -378,7 +391,9 @@ class PeerNetworkService : Service() {
         val name: String,
         val platform: String,
         val host: String,
-        val port: Int
+        val port: Int,
+        val serviceName: String?,
+        val resolvedAt: Long
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -630,26 +645,49 @@ class PeerNetworkService : Service() {
                             return@webSocket
                         }
 
-                        val outboundAttempt = connectionJobs[remoteId]
-                        if (remoteId > deviceId && outboundAttempt?.isActive == true) {
-                            // This device is the preferred (lower-ID) dialer and
-                            // already has an outbound attempt in progress.
-                            close(CloseReason(CloseReason.Codes.NORMAL, "Preferred peer connection is in progress"))
+                        val advertisedPort = hello.optInt("port", PEER_PORT)
+                        if (advertisedPort !in 1..65535) {
+                            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Invalid peer port"))
                             return@webSocket
                         }
+
+                        if (PeerSessionRegistry.shouldInitiate(deviceId, remoteId)) {
+                            // The remote ID is higher. This side owns the dial, so
+                            // reject the reverse socket and use its address as a
+                            // fallback endpoint if NSD has not resolved it yet.
+                            val endpoint = PeerEndpoint(
+                                id = remoteId,
+                                name = remoteName.ifBlank { "SciNET device" }.take(80),
+                                platform = remotePlatform.ifBlank { "unknown" }.take(24),
+                                host = remoteAddress,
+                                port = advertisedPort,
+                                serviceName = null,
+                                resolvedAt = System.currentTimeMillis()
+                            )
+                            endpoints[remoteId] = endpoint
+                            PeerNetworkState.knownPeers[remoteId] = JSONObject()
+                                .put("id", remoteId)
+                                .put("name", endpoint.name)
+                                .put("platform", endpoint.platform)
+                                .put("host", endpoint.host)
+                                .put("port", endpoint.port)
+                                .put("connected", false)
+                                .put("updatedAt", endpoint.resolvedAt)
+                            scope.launch { startPeerConnection(endpoint) }
+                            close(CloseReason(CloseReason.Codes.NORMAL, "Lower-ID peer must initiate"))
+                            return@webSocket
+                        }
+
                         if (PeerNetworkState.peers[remoteId]?.optBoolean("connected") == true) {
                             close(CloseReason(CloseReason.Codes.NORMAL, "Peer is already connected"))
                             return@webSocket
                         }
-                        val session = if (remoteId < deviceId) {
-                            // Lower local ID prefers the incoming socket. Replace the
-                            // pending dial lease so its callbacks become harmless.
-                            outboundAttempt?.cancel()
-                            sockets.remove(remoteId)?.cancel()
-                            sessionRegistry.takeOver(remoteId)
-                        } else {
-                            sessionRegistry.claim(remoteId)
-                        }
+
+                        // This is the canonical direction: the lower-ID peer is
+                        // dialing us. Invalidate any obsolete local dial lease.
+                        connectionJobs[remoteId]?.cancel()
+                        sockets.remove(remoteId)?.cancel()
+                        val session = sessionRegistry.takeOver(remoteId, PeerSessionRegistry.Direction.INBOUND)
                         if (session == null) {
                             close(CloseReason(CloseReason.Codes.NORMAL, "Peer session already owned"))
                             return@webSocket
@@ -665,18 +703,19 @@ class PeerNetworkService : Service() {
                             .put("name", remoteName.ifBlank { "SciNET device" }.take(80))
                             .put("platform", remotePlatform.ifBlank { "unknown" }.take(24))
                             .put("host", remoteAddress)
-                            .put("port", PEER_PORT)
+                            .put("port", advertisedPort)
                             .put("connected", true)
                             .put("lastSeen", System.currentTimeMillis())
                             .put("latencyMs", -1L)
+                        if (!sessionRegistry.markConnected(session)) {
+                            sessionRegistry.release(session)
+                            close(CloseReason(CloseReason.Codes.NORMAL, "Peer session ownership changed"))
+                            return@webSocket
+                        }
                         val closeSession: suspend () -> Unit = {
                             close(CloseReason(CloseReason.Codes.GOING_AWAY, "Local network changed"))
                         }
                         inboundSessionClosers[remoteId] = closeSession
-                        if (!sessionRegistry.markConnected(session)) {
-                            close(CloseReason(CloseReason.Codes.NORMAL, "Peer session ownership changed"))
-                            return@webSocket
-                        }
                         PeerNetworkState.peers[remoteId] = peerRecord
                         PeerNetworkState.knownPeers[remoteId] =
                             JSONObject(peerRecord.toString()).put("updatedAt", System.currentTimeMillis())
@@ -685,7 +724,7 @@ class PeerNetworkService : Service() {
                         // Keep control traffic lossless while bounding real-time audio.
                         // A slow peer drops stale audio instead of accumulating seconds
                         // of microphone data or spawning one coroutine per frame.
-                        val outgoingText = Channel<String>(Channel.UNLIMITED)
+                        val outgoingText = Channel<String>(capacity = 256)
                         val outgoingAudio = Channel<ByteArray>(
                             capacity = 8,
                             onBufferOverflow = BufferOverflow.DROP_OLDEST
@@ -703,6 +742,7 @@ class PeerNetworkService : Service() {
 
                         var writerJob: kotlinx.coroutines.Job? = null
                         var heartbeatJob: kotlinx.coroutines.Job? = null
+                        val lastPeerActivityAt = AtomicLong(System.currentTimeMillis())
                         try {
                             outgoing.send(
                                 Frame.Text(
@@ -739,25 +779,39 @@ class PeerNetworkService : Service() {
 
                             heartbeatJob = scope.launch {
                                 while (isActive) {
-                                delay(5.seconds)
-                                val sentAt = System.currentTimeMillis()
-                                outgoingText.trySend(
-                                    JSONObject()
-                                        .put("type", "heartbeat")
-                                        .put("deviceId", deviceId)
-                                        .put("sentAt", sentAt)
-                                        .toString()
-                                )
+                                    delay(5.seconds)
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastPeerActivityAt.get() > PEER_HEARTBEAT_TIMEOUT_MS) {
+                                        this@webSocket.close(
+                                            CloseReason(CloseReason.Codes.GOING_AWAY, "Peer heartbeat timed out")
+                                        )
+                                        break
+                                    }
+                                    val sent = outgoingText.trySend(
+                                        JSONObject()
+                                            .put("type", "heartbeat")
+                                            .put("deviceId", deviceId)
+                                            .put("sentAt", now)
+                                            .toString()
+                                    ).isSuccess
+                                    if (!sent) {
+                                        this@webSocket.close(
+                                            CloseReason(CloseReason.Codes.INTERNAL_ERROR, "Peer send queue is full")
+                                        )
+                                        break
+                                    }
+                                }
                             }
-                        }
 
                             for (frame in incoming) {
                                 if (frame is Frame.Binary) {
+                                    lastPeerActivityAt.set(System.currentTimeMillis())
                                     RadioManager.handleIncomingAudio(remoteId, frame.readBytes())
                                     continue
                                 }
                                 if (frame !is Frame.Text) continue
                                 val message = runCatching { JSONObject(frame.readText()) }.getOrNull() ?: continue
+                                lastPeerActivityAt.set(System.currentTimeMillis())
                                 PeerNetworkState.mergeTopology(message.optJSONObject("topology"))
                                 when (message.optString("type")) {
                                     "mesh_activity" -> PeerNetworkState.relayMeshActivity(remoteId, message)
@@ -779,9 +833,11 @@ class PeerNetworkService : Service() {
                                             .toString()
                                     )
                                 } else if (message.optString("type") == "heartbeat_ack") {
+                                    val now = System.currentTimeMillis()
+                                    peerRecord.put("lastSeen", now)
                                     val sentAt = message.optLong("sentAt", 0L)
                                     if (sentAt > 0L) {
-                                        val latency = (System.currentTimeMillis() - sentAt).coerceAtLeast(0L)
+                                        val latency = (now - sentAt).coerceAtLeast(0L)
                                         peerRecord.put("latencyMs", latency)
                                         PeerNetworkState.knownPeers[remoteId]
                                             ?.put("latencyMs", latency)
@@ -914,11 +970,22 @@ class PeerNetworkService : Service() {
                 queuedServiceNames.remove(service.serviceName)
                 resolutionAttempts.remove(service.serviceName)
 
-                // NSD lost callbacks are not proof that a live WebSocket is dead.
-                // Android can briefly lose an mDNS advertisement while the peer
-                // and its LAN endpoint are still reachable. Keep the endpoint so
-                // the connection loop can retry, and let a fresh resolution
-                // replace its address when the service is found again.
+                val lostEndpoint = endpoints.values.firstOrNull {
+                    it.serviceName == service.serviceName
+                } ?: return
+                val resolvedAt = lostEndpoint.resolvedAt
+                scope.launch {
+                    delay(PEER_ENDPOINT_LOSS_GRACE_MS)
+                    val current = endpoints[lostEndpoint.id]
+                    if (current?.serviceName == service.serviceName && current.resolvedAt == resolvedAt) {
+                        endpoints.remove(lostEndpoint.id, current)
+                        // Keep a healthy socket alive, but stop retrying an address
+                        // whose advertisement has disappeared.
+                        if (PeerNetworkState.peers[lostEndpoint.id]?.optBoolean("connected") != true) {
+                            connectionJobs[lostEndpoint.id]?.cancel()
+                        }
+                    }
+                }
             }
         }
 
@@ -998,6 +1065,7 @@ class PeerNetworkService : Service() {
 
     private fun closePeerConnectionsForNetworkChange() {
         endpoints.clear()
+        PeerNetworkState.clearLiveConnections()
         sockets.values.forEach { it.cancel() }
         inboundSessionClosers.values.toList().forEach { closeSession ->
             scope.launch {
@@ -1067,7 +1135,8 @@ class PeerNetworkService : Service() {
         }
     }
 
-    private fun retryServiceResolution(service: NsdServiceInfo) {
+    private fun retryServiceResolution(service: NsdServiceInfo, generation: Long) {
+        if (generation != resolutionGeneration.get()) return
         val attempts = resolutionAttempts.merge(service.serviceName, 1) { previous, oneMore ->
             previous + oneMore
         } ?: 1
@@ -1080,6 +1149,7 @@ class PeerNetworkService : Service() {
 
         scope.launch {
             delay(1200L * attempts)
+            if (!isActive || generation != resolutionGeneration.get()) return@launch
             if (queuedServiceNames.add(service.serviceName)) {
                 serviceResolutionQueue.add(service)
                 resolveNextService()
@@ -1106,7 +1176,7 @@ class PeerNetworkService : Service() {
 
             queuedServiceNames.remove(service.serviceName)
             resolvingService.set(false)
-            if (retry) retryServiceResolution(service)
+            if (retry) retryServiceResolution(service, generation)
             resolveNextService()
         }
 
@@ -1158,7 +1228,9 @@ class PeerNetworkService : Service() {
                             platform = info.attributes["platform"]?.toString(Charsets.UTF_8).orEmpty()
                                 .ifBlank { "unknown" },
                             host = host,
-                            port = info.port
+                            port = info.port,
+                            serviceName = service.serviceName,
+                            resolvedAt = System.currentTimeMillis()
                         )
                         endpoints[id] = endpoint
                         PeerNetworkState.knownPeers[id] = JSONObject()
@@ -1183,11 +1255,12 @@ class PeerNetworkService : Service() {
 
     @Synchronized
     private fun startPeerConnection(peer: PeerEndpoint) {
-        // Discovery can repeatedly report the same peer. The registry owns the
-        // attempt so callbacks from replaced sockets cannot claim it again.
+        // Only the lower device ID dials. Discovery order cannot create a
+        // second connection in the opposite direction.
+        if (!PeerSessionRegistry.shouldInitiate(deviceId, peer.id)) return
         if (PeerNetworkState.peers[peer.id]?.optBoolean("connected") == true) return
         if (connectionJobs[peer.id]?.isActive == true) return
-        val session = sessionRegistry.claim(peer.id) ?: return
+        val session = sessionRegistry.claim(peer.id, PeerSessionRegistry.Direction.OUTBOUND) ?: return
 
         lateinit var connectionJob: kotlinx.coroutines.Job
         connectionJob = scope.launch(start = CoroutineStart.LAZY) {
@@ -1206,6 +1279,7 @@ class PeerNetworkService : Service() {
                 var connectionRecord: JSONObject? = null
                 var registeredMessageSender: ((String) -> Boolean)? = null
                 var registeredBinarySender: ((ByteArray) -> Boolean)? = null
+                val lastHeartbeatAckAt = AtomicLong(System.currentTimeMillis())
 
                 fun clearConnectionState() {
                     audioQueue.close()
@@ -1276,6 +1350,7 @@ class PeerNetworkService : Service() {
                                     .put("lastSeen", System.currentTimeMillis())
                                     .put("latencyMs", -1L)
                                 connectionRecord = record
+                                lastHeartbeatAckAt.set(System.currentTimeMillis())
                                 if (!sessionRegistry.markConnected(session)) {
                                     webSocket.cancel()
                                     opened.complete(false)
@@ -1318,6 +1393,7 @@ class PeerNetworkService : Service() {
                             )
                             "heartbeat_ack" -> {
                                 val now = System.currentTimeMillis()
+                                lastHeartbeatAckAt.set(now)
                                 val sentAt = message.optLong("sentAt", 0L)
                                 val peerRecord = PeerNetworkState.peers[peer.id]
                                 peerRecord?.put("lastSeen", now)
@@ -1356,6 +1432,10 @@ class PeerNetworkService : Service() {
                     } else {
                         while (isActive && !closed.isCompleted && endpoints.containsKey(peer.id)) {
                             delay(5.seconds)
+                            if (System.currentTimeMillis() - lastHeartbeatAckAt.get() > PEER_HEARTBEAT_TIMEOUT_MS) {
+                                socket.cancel()
+                                break
+                            }
                             if (!socket.send(
                                     JSONObject()
                                         .put("type", "heartbeat")
@@ -1373,8 +1453,12 @@ class PeerNetworkService : Service() {
                     socket.cancel()
                     clearConnectionState()
                 }
-                sessionRegistry.markBackoff(session)
-                if (isActive && endpoints.containsKey(peer.id)) delay(3.seconds)
+                val retryDelay = sessionRegistry.markBackoff(session)
+                if (retryDelay > 0L && isActive && endpoints.containsKey(peer.id)) {
+                    delay(retryDelay)
+                } else {
+                    break
+                }
                 }
             } finally {
                 // Also runs when network changes cancel a dial while it is waiting
@@ -1449,7 +1533,13 @@ class PeerNetworkService : Service() {
         resolutionAttempts.clear()
         resolvingService.set(false)
         RadioManager.onNetworkServiceDestroyed()
+        PeerNetworkState.clearLiveConnections()
+        endpoints.clear()
         sockets.values.forEach { it.close(1001, "SciNET node stopped") }
+        sockets.clear()
+        inboundSessionClosers.values.toList().forEach { closeSession ->
+            scope.launch { runCatching { closeSession() } }
+        }
         connectionJobs.values.forEach { it.cancel() }
         runCatching { httpServer?.stop(250, 1000) }
         multicastLock?.let { lock -> if (lock.isHeld) lock.release() }
