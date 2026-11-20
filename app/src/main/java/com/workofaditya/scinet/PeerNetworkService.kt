@@ -1128,11 +1128,10 @@ class PeerNetworkService : Service() {
         queuedServiceNames.clear()
         resolutionAttempts.clear()
         resolvingService.set(false)
-        val peerIds = endpoints.keys.toList()
         endpoints.clear()
         knownServiceInfos.clear()
         serviceGenerations.clear()
-        peerIds.forEach(sessionRegistry::forget)
+        sessionRegistry.invalidateAll()
         PeerNetworkState.clearLiveConnections()
         connectionJobs.values.forEach { it.cancel() }
         connectionJobs.clear()
@@ -1669,6 +1668,7 @@ class PeerNetworkService : Service() {
         serviceGenerations.clear()
         resolvingService.set(false)
         RadioManager.onNetworkServiceDestroyed()
+        sessionRegistry.invalidateAll()
         PeerNetworkState.clearLiveConnections()
         endpoints.clear()
         sockets.values.forEach { it.close(1001, "SciNET node stopped") }
