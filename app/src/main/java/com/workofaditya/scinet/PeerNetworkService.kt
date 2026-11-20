@@ -1134,6 +1134,31 @@ class PeerNetworkService : Service() {
                 val currentPeer = endpoints[peer.id] ?: break
                 val opened = CompletableDeferred<Boolean>()
                 val closed = CompletableDeferred<Unit>()
+                val audioQueue = Channel<ByteArray>(
+                    capacity = 8,
+                    onBufferOverflow = BufferOverflow.DROP_OLDEST
+                )
+                var audioWriterJob: kotlinx.coroutines.Job? = null
+                var connectionRecord: JSONObject? = null
+                var registeredMessageSender: ((String) -> Boolean)? = null
+                var registeredBinarySender: ((ByteArray) -> Boolean)? = null
+
+                fun clearConnectionState() {
+                    audioQueue.close()
+                    audioWriterJob?.cancel()
+                    PeerNetworkState.unregisterMessageSender(
+                        peer.id, registeredMessageSender, registeredBinarySender
+                    )
+                    val record = connectionRecord
+                    val removed = record?.let { PeerNetworkState.peers.remove(peer.id, it) } ?: false
+                    if (removed) {
+                        RadioManager.onPeerDisconnected(peer.id)
+                        PeerNetworkState.knownPeers[peer.id]
+                            ?.put("connected", false)
+                            ?.put("updatedAt", System.currentTimeMillis())
+                    }
+                }
+
                 val request = Request.Builder()
                     .url("ws://" + currentPeer.host + ":" + currentPeer.port + "/ws/peer")
                     .header("User-Agent", "SciNET Android Mesh/1")
@@ -1186,14 +1211,30 @@ class PeerNetworkService : Service() {
                                     .put("connected", true)
                                     .put("lastSeen", System.currentTimeMillis())
                                     .put("latencyMs", -1L)
+                                connectionRecord = record
                                 PeerNetworkState.peers[peer.id] = record
                                 PeerNetworkState.knownPeers[peer.id] =
                                     JSONObject(record.toString()).put("updatedAt", System.currentTimeMillis())
                                 PeerNetworkState.mergeTopology(message.optJSONObject("topology"))
-                                PeerNetworkState.registerMessageSender(peer.id) { payload -> webSocket.send(payload) }
+
+                                val messageSender: (String) -> Boolean = { payload ->
+                                    webSocket.send(payload)
+                                }
+                                registeredMessageSender = messageSender
+                                PeerNetworkState.registerMessageSender(peer.id, messageSender)
                                 if (peerSupportsRadio) {
-                                    PeerNetworkState.registerBinarySender(peer.id) { payload ->
-                                        webSocket.send(ByteString.of(*payload))
+                                    val binarySender: (ByteArray) -> Boolean = { payload ->
+                                        audioQueue.trySend(payload.copyOf()).isSuccess
+                                    }
+                                    registeredBinarySender = binarySender
+                                    PeerNetworkState.registerBinarySender(peer.id, binarySender)
+                                    audioWriterJob = scope.launch {
+                                        for (audioFrame in audioQueue) {
+                                            if (!webSocket.send(ByteString.of(*audioFrame))) {
+                                                webSocket.cancel()
+                                                break
+                                            }
+                                        }
                                     }
                                 }
                                 opened.complete(true)
@@ -1228,23 +1269,13 @@ class PeerNetworkService : Service() {
                     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                         opened.complete(false)
                         closed.complete(Unit)
-                        RadioManager.onPeerDisconnected(peer.id)
-                        PeerNetworkState.unregisterMessageSender(peer.id)
-                        PeerNetworkState.peers.remove(peer.id)
-                        PeerNetworkState.knownPeers[peer.id]
-                            ?.put("connected", false)
-                            ?.put("updatedAt", System.currentTimeMillis())
+                        clearConnectionState()
                     }
 
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                         opened.complete(false)
                         closed.complete(Unit)
-                        RadioManager.onPeerDisconnected(peer.id)
-                        PeerNetworkState.unregisterMessageSender(peer.id)
-                        PeerNetworkState.peers.remove(peer.id)
-                        PeerNetworkState.knownPeers[peer.id]
-                            ?.put("connected", false)
-                            ?.put("updatedAt", System.currentTimeMillis())
+                        clearConnectionState()
                     }
                 })
                 sockets[peer.id] = socket
@@ -1267,10 +1298,7 @@ class PeerNetworkService : Service() {
                 }
 
                 sockets.remove(peer.id, socket)
-                PeerNetworkState.peers.remove(peer.id)
-                PeerNetworkState.knownPeers[peer.id]
-                    ?.put("connected", false)
-                    ?.put("updatedAt", System.currentTimeMillis())
+                clearConnectionState()
                 if (isActive && endpoints.containsKey(peer.id)) delay(3.seconds)
             }
 
