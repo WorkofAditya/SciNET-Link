@@ -419,6 +419,9 @@ class PeerNetworkService : Service() {
     private val endpoints = ConcurrentHashMap<String, PeerEndpoint>()
     private val serviceResolutionQueue = ConcurrentLinkedQueue<NsdServiceInfo>()
     private val queuedServiceNames = ConcurrentHashMap.newKeySet<String>()
+    private val knownServiceInfos = ConcurrentHashMap<String, NsdServiceInfo>()
+    private val serviceGenerations = ConcurrentHashMap<String, Long>()
+    private val discoveryEventSequence = AtomicLong()
     private val resolutionAttempts = ConcurrentHashMap<String, Int>()
     private val resolutionGeneration = AtomicLong(0L)
     private val resolvingService = AtomicBoolean(false)
@@ -519,6 +522,19 @@ class PeerNetworkService : Service() {
                     }
                     if (!connected) startPeerConnection(endpoint)
                 }
+
+                // Refresh addresses while the service is still advertised. This
+                // keeps the endpoint lease useful after DHCP address changes.
+                for ((serviceName, service) in knownServiceInfos) {
+                    val endpoint = endpoints.values.firstOrNull { it.serviceName == serviceName }
+                        ?: continue
+                    if (now - endpoint.resolvedAt >= 45_000L &&
+                        queuedServiceNames.add(serviceName)
+                    ) {
+                        serviceResolutionQueue.add(service)
+                    }
+                }
+                resolveNextService()
                 delay(4000L)
             }
         }
@@ -989,6 +1005,8 @@ class PeerNetworkService : Service() {
                 if (discoveryListener !== this) return
                 if (service.serviceName == "SciNET-" + deviceId.take(8)) return
                 if (!service.serviceName.startsWith("SciNET-")) return
+                knownServiceInfos[service.serviceName] = service
+                serviceGenerations[service.serviceName] = discoveryEventSequence.incrementAndGet()
                 if (queuedServiceNames.add(service.serviceName)) {
                     serviceResolutionQueue.add(service)
                     resolveNextService()
@@ -1001,12 +1019,19 @@ class PeerNetworkService : Service() {
                 queuedServiceNames.remove(service.serviceName)
                 resolutionAttempts.remove(service.serviceName)
 
+                val lostGeneration = discoveryEventSequence.incrementAndGet()
+                serviceGenerations[service.serviceName] = lostGeneration
                 val lostEndpoint = endpoints.values.firstOrNull {
                     it.serviceName == service.serviceName
-                } ?: return
+                } ?: run {
+                    knownServiceInfos.remove(service.serviceName)
+                    return
+                }
                 val resolvedAt = lostEndpoint.resolvedAt
                 scope.launch {
                     delay(PEER_ENDPOINT_LOSS_GRACE_MS)
+                    if (serviceGenerations[service.serviceName] != lostGeneration) return@launch
+                    knownServiceInfos.remove(service.serviceName)
                     val current = endpoints[lostEndpoint.id]
                     if (current?.serviceName == service.serviceName && current.resolvedAt == resolvedAt) {
                         endpoints.remove(lostEndpoint.id, current)
@@ -1098,6 +1123,8 @@ class PeerNetworkService : Service() {
     private fun closePeerConnectionsForNetworkChange() {
         val peerIds = endpoints.keys.toList()
         endpoints.clear()
+        knownServiceInfos.clear()
+        serviceGenerations.clear()
         peerIds.forEach(sessionRegistry::forget)
         PeerNetworkState.clearLiveConnections()
         connectionJobs.values.forEach { it.cancel() }
@@ -1342,6 +1369,11 @@ class PeerNetworkService : Service() {
 
                 val socket = httpClient.newWebSocket(request, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
+                        if (!sessionRegistry.isCurrent(session)) {
+                            opened.complete(false)
+                            webSocket.cancel()
+                            return
+                        }
                         webSocket.send(
                             JSONObject()
                                 .put("type", "hello")
@@ -1357,7 +1389,26 @@ class PeerNetworkService : Service() {
                     }
 
                     override fun onMessage(webSocket: WebSocket, text: String) {
+                        if (!sessionRegistry.isCurrent(session)) {
+                            opened.complete(false)
+                            webSocket.cancel()
+                            return
+                        }
                         val message = runCatching { JSONObject(text) }.getOrNull() ?: return
+                        val messageType = message.optString("type")
+                        if (!opened.isCompleted &&
+                            (messageType != "welcome" ||
+                                message.optString("deviceId") != peer.id ||
+                                message.optInt("protocolVersion", -1) != PEER_PROTOCOL_VERSION)
+                        ) {
+                            opened.complete(false)
+                            webSocket.close(1008, "Expected matching peer welcome")
+                            return
+                        }
+                        if (opened.isCompleted && messageType == "welcome") {
+                            webSocket.close(1008, "Duplicate peer welcome")
+                            return
+                        }
                         PeerNetworkState.mergeTopology(message.optJSONObject("topology"))
                         when (message.optString("type")) {
                             "mesh_activity" -> PeerNetworkState.relayMeshActivity(peer.id, message)
@@ -1446,6 +1497,11 @@ class PeerNetworkService : Service() {
                     }
 
                     override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                        if (!sessionRegistry.isCurrent(session) || !opened.isCompleted) {
+                            opened.complete(false)
+                            webSocket.cancel()
+                            return
+                        }
                         RadioManager.handleIncomingAudio(peer.id, bytes.toByteArray())
                     }
 
@@ -1579,6 +1635,8 @@ class PeerNetworkService : Service() {
         serviceResolutionQueue.clear()
         queuedServiceNames.clear()
         resolutionAttempts.clear()
+        knownServiceInfos.clear()
+        serviceGenerations.clear()
         resolvingService.set(false)
         RadioManager.onNetworkServiceDestroyed()
         PeerNetworkState.clearLiveConnections()
