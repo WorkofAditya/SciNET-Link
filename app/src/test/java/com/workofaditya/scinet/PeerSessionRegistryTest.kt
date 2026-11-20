@@ -84,6 +84,14 @@ class PeerSessionRegistryTest {
     }
 
     @Test
+    fun secondInboundHandshakeCannotReplaceTheFirstOne() {
+        val registry = PeerSessionRegistry()
+        val first = registry.takeOver("peer-1", PeerSessionRegistry.Direction.INBOUND)!!
+        assertNull(registry.takeOver("peer-1", PeerSessionRegistry.Direction.INBOUND))
+        assertTrue(registry.isCurrent(first))
+    }
+
+    @Test
     fun connectedSessionCannotBeTakenOver() {
         val registry = PeerSessionRegistry()
         val session = registry.claim("peer-1", PeerSessionRegistry.Direction.OUTBOUND)!!
