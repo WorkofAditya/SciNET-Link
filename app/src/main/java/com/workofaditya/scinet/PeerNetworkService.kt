@@ -635,15 +635,24 @@ class PeerNetworkService : Service() {
                         PeerNetworkState.knownPeers[remoteId] =
                             JSONObject(peerRecord.toString()).put("updatedAt", System.currentTimeMillis())
                         PeerNetworkState.mergeTopology(hello.optJSONObject("topology"))
-                        PeerNetworkState.registerMessageSender(remoteId) { payload ->
-                            scope.launch { runCatching { outgoing.send(Frame.Text(payload)) } }
-                            true
+
+                        // Keep control traffic lossless while bounding real-time audio.
+                        // A slow peer drops stale audio instead of accumulating seconds
+                        // of microphone data or spawning one coroutine per frame.
+                        val outgoingText = Channel<String>(Channel.UNLIMITED)
+                        val outgoingAudio = Channel<ByteArray>(
+                            capacity = 8,
+                            onBufferOverflow = BufferOverflow.DROP_OLDEST
+                        )
+                        val textSender: (String) -> Boolean = { payload ->
+                            outgoingText.trySend(payload).isSuccess
                         }
+                        val binarySender: (ByteArray) -> Boolean = { payload ->
+                            outgoingAudio.trySend(payload.copyOf()).isSuccess
+                        }
+                        PeerNetworkState.registerMessageSender(remoteId, textSender)
                         if (remoteSupportsRadio) {
-                            PeerNetworkState.registerBinarySender(remoteId) { payload ->
-                                scope.launch { runCatching { outgoing.send(Frame.Binary(true, payload)) } }
-                                true
-                            }
+                            PeerNetworkState.registerBinarySender(remoteId, binarySender)
                         }
 
                         outgoing.send(
@@ -660,18 +669,35 @@ class PeerNetworkService : Service() {
                             )
                         )
 
+                        val writerJob = scope.launch {
+                            while (isActive) {
+                                val text = outgoingText.tryReceive().getOrNull()
+                                if (text != null) {
+                                    outgoing.send(Frame.Text(text))
+                                    continue
+                                }
+                                val audio = outgoingAudio.tryReceive().getOrNull()
+                                if (audio != null) {
+                                    outgoing.send(Frame.Binary(true, audio))
+                                    continue
+                                }
+                                select<Unit> {
+                                    outgoingText.onReceive { outgoing.send(Frame.Text(it)) }
+                                    outgoingAudio.onReceive { outgoing.send(Frame.Binary(true, it)) }
+                                }
+                            }
+                        }
+
                         val heartbeatJob = scope.launch {
                             while (isActive) {
                                 delay(5.seconds)
                                 val sentAt = System.currentTimeMillis()
-                                outgoing.send(
-                                    Frame.Text(
-                                        JSONObject()
-                                            .put("type", "heartbeat")
-                                            .put("deviceId", deviceId)
-                                            .put("sentAt", sentAt)
-                                            .toString()
-                                    )
+                                outgoingText.trySend(
+                                    JSONObject()
+                                        .put("type", "heartbeat")
+                                        .put("deviceId", deviceId)
+                                        .put("sentAt", sentAt)
+                                        .toString()
                                 )
                             }
                         }
@@ -696,15 +722,13 @@ class PeerNetworkService : Service() {
                                     peerRecord.put("lastSeen", now)
                                     PeerNetworkState.knownPeers[remoteId]
                                         ?.put("updatedAt", now)
-                                    outgoing.send(
-                                        Frame.Text(
-                                            JSONObject()
-                                                .put("type", "heartbeat_ack")
-                                                .put("deviceId", deviceId)
-                                                .put("sentAt", message.optLong("sentAt"))
-                                                .put("topology", PeerNetworkState.topology())
-                                                .toString()
-                                        )
+                                    outgoingText.trySend(
+                                        JSONObject()
+                                            .put("type", "heartbeat_ack")
+                                            .put("deviceId", deviceId)
+                                            .put("sentAt", message.optLong("sentAt"))
+                                            .put("topology", PeerNetworkState.topology())
+                                            .toString()
                                     )
                                 } else if (message.optString("type") == "heartbeat_ack") {
                                     val sentAt = message.optLong("sentAt", 0L)
@@ -719,12 +743,19 @@ class PeerNetworkService : Service() {
                             }
                         } finally {
                             heartbeatJob.cancel()
-                            RadioManager.onPeerDisconnected(remoteId)
-                            PeerNetworkState.unregisterMessageSender(remoteId)
-                            PeerNetworkState.peers.remove(remoteId, peerRecord)
-                            PeerNetworkState.knownPeers[remoteId]
-                                ?.put("connected", false)
-                                ?.put("updatedAt", System.currentTimeMillis())
+                            writerJob.cancel()
+                            outgoingText.close()
+                            outgoingAudio.close()
+                            val removed = PeerNetworkState.peers.remove(remoteId, peerRecord)
+                            PeerNetworkState.unregisterMessageSender(
+                                remoteId, textSender, binarySender.takeIf { remoteSupportsRadio }
+                            )
+                            if (removed) {
+                                RadioManager.onPeerDisconnected(remoteId)
+                                PeerNetworkState.knownPeers[remoteId]
+                                    ?.put("connected", false)
+                                    ?.put("updatedAt", System.currentTimeMillis())
+                            }
                         }
                     }
                 }
