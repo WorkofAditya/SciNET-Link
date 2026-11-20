@@ -1142,7 +1142,8 @@ class PeerNetworkService : Service() {
 
         lateinit var connectionJob: kotlinx.coroutines.Job
         connectionJob = scope.launch(start = CoroutineStart.LAZY) {
-            while (isActive) {
+            try {
+                while (isActive) {
                 // Always use the latest resolved address. A DHCP/network change can
                 // replace the endpoint while a previous connection attempt is ending.
                 val currentPeer = endpoints[peer.id] ?: break
@@ -1314,13 +1315,14 @@ class PeerNetworkService : Service() {
                 sockets.remove(peer.id, socket)
                 clearConnectionState()
                 if (isActive && endpoints.containsKey(peer.id)) delay(3.seconds)
-            }
-
-            // If an endpoint was rediscovered while this job was shutting down,
-            // make sure the new endpoint gets a connection attempt.
-            connectionJobs.remove(peer.id, connectionJob)
-            if (isActive) {
-                endpoints[peer.id]?.let { latest -> startPeerConnection(latest) }
+                }
+            } finally {
+                // Also runs when network changes cancel a dial while it is waiting
+                // for a handshake, preventing dead jobs from occupying the peer slot.
+                connectionJobs.remove(peer.id, connectionJob)
+                if (isActive) {
+                    endpoints[peer.id]?.let { latest -> startPeerConnection(latest) }
+                }
             }
         }
         connectionJobs[peer.id] = connectionJob
