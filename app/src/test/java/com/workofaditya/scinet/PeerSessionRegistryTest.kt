@@ -71,6 +71,19 @@ class PeerSessionRegistryTest {
     }
 
     @Test
+    fun invalidatedSessionCannotChangeOrReleaseANewSession() {
+        val registry = PeerSessionRegistry()
+        val stale = registry.claim("peer-1", PeerSessionRegistry.Direction.OUTBOUND)!!
+        assertEquals(stale, registry.invalidate("peer-1"))
+
+        val current = registry.claim("peer-1", PeerSessionRegistry.Direction.OUTBOUND)!!
+        assertFalse(registry.markConnected(stale))
+        assertEquals(0L, registry.markBackoff(stale))
+        assertFalse(registry.release(stale))
+        assertTrue(registry.isCurrent(current))
+    }
+
+    @Test
     fun connectedSessionCannotBeTakenOver() {
         val registry = PeerSessionRegistry()
         val session = registry.claim("peer-1", PeerSessionRegistry.Direction.OUTBOUND)!!
