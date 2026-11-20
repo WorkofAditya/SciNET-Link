@@ -53,15 +53,22 @@ internal class PeerSessionRegistry {
 
     fun markConnected(session: Session): Boolean {
         val connected = session.copy(state = State.CONNECTED, changedAt = System.currentTimeMillis())
-        return sessions.replace(session.peerId, session, connected)
+        val current = sessions[session.peerId] ?: return false
+        if (current.token != session.token) return false
+        return sessions.replace(session.peerId, current, connected)
     }
 
     fun markBackoff(session: Session): Boolean {
         val backoff = session.copy(state = State.BACKOFF, changedAt = System.currentTimeMillis())
-        return sessions.replace(session.peerId, session, backoff)
+        val current = sessions[session.peerId] ?: return false
+        if (current.token != session.token) return false
+        return sessions.replace(session.peerId, current, backoff)
     }
 
-    fun release(session: Session): Boolean = sessions.remove(session.peerId, session)
+    fun release(session: Session): Boolean {
+        val current = sessions[session.peerId] ?: return false
+        return current.token == session.token && sessions.remove(session.peerId, current)
+    }
 
     fun current(peerId: String): Session? = sessions[peerId]
 
