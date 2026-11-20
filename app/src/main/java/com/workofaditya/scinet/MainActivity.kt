@@ -59,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +97,7 @@ import kotlin.math.atan2
 private val Background = Color(0xFF080B10)
 private val LocalNodeColor = Color(0xFFF0F4F8)
 private val PeerNodeColor = Color(0xFF83C9B0)
+private val RadioAccent = Color(0xFF91A1FF)
 private val OfflineNodeColor = Color(0xFF596575)
 private val ActiveLinkColor = Color(0xFF6CA995)
 private val InactiveLinkColor = Color(0xFF35404D)
@@ -147,18 +149,31 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            var radioModeEnabled by remember { mutableStateOf(RadioManager.radioModeEnabled) }
+            val accent = if (radioModeEnabled) RadioAccent else PeerNodeColor
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     background = Background,
                     surface = Background,
-                    primary = LocalNodeColor,
+                    primary = accent,
+                    secondary = accent,
                     onPrimary = Background,
                     onBackground = LocalNodeColor,
                     onSurface = LocalNodeColor
                 )
             ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Background) {
-                    MeshGraphScreen()
+                    MeshGraphScreen(
+                        isRadioMode = radioModeEnabled,
+                        onModeChange = { enabled ->
+                            val enteringRadioMode = enabled && !radioModeEnabled
+                            radioModeEnabled = enabled
+                            RadioManager.setRadioMode(enabled)
+                            if (enteringRadioMode) {
+                                FileTransferManager.cancelActiveTransfers(applicationContext)
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -172,7 +187,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun MeshGraphScreen() {
+private fun MeshGraphScreen(
+    isRadioMode: Boolean,
+    onModeChange: (Boolean) -> Unit
+) {
     val context = LocalContext.current
     var topology by remember { mutableStateOf(JSONObject()) }
     var transfers by remember { mutableStateOf(emptyList<TransferUiItem>()) }
@@ -186,13 +204,33 @@ private fun MeshGraphScreen() {
     var selectedPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var activeConversation by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var pendingFolderPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
-    var fakeDevices by remember { mutableStateOf(emptyList<PeerConnectionInfo>()) }
     var pendingNotifications by remember { mutableStateOf(emptyList<ChatMessage>()) }
     var currentNotification by remember { mutableStateOf<ChatMessage?>(null) }
     var notificationVisible by remember { mutableStateOf(false) }
     var knownIncomingMessageIds by remember { mutableStateOf(emptySet<String>()) }
     var notificationHistoryInitialized by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
+
+    var pendingAudioAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val microphonePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingAudioAction
+        pendingAudioAction = null
+        if (granted) action?.invoke()
+        else Toast.makeText(context, "Microphone permission is required for Radio Mode", Toast.LENGTH_SHORT).show()
+    }
+
+    fun withMicrophonePermission(action: () -> Unit) {
+        if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            action()
+        } else {
+            pendingAudioAction = action
+            microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uris.forEach { uri ->
@@ -255,6 +293,7 @@ private fun MeshGraphScreen() {
     }
 
     LaunchedEffect(Unit) {
+        RadioManager.initialize(context)
         while (true) {
             topology = PeerNetworkState.topology()
             transfers = FileTransferManager.items()
@@ -341,21 +380,12 @@ private fun MeshGraphScreen() {
         }
     }
 
-    val nodes = remember(topology, fakeDevices) {
+    val nodes = remember(topology) {
         val array = topology.optJSONArray("nodes")
-        val liveNodes = if (array == null) emptyList() else
+        if (array == null) emptyList() else
             (0 until array.length()).mapNotNull { index ->
                 array.optJSONObject(index)?.let { JSONObject(it.toString()) }
             }
-        liveNodes + fakeDevices.map { fake ->
-            JSONObject()
-                .put("id", fake.id)
-                .put("name", fake.name)
-                .put("platform", "android")
-                .put("connected", true)
-                .put("self", false)
-                .put("demo", true)
-        }
     }
     val links = remember(topology) {
         val array = topology.optJSONArray("links")
@@ -364,9 +394,17 @@ private fun MeshGraphScreen() {
                 array.optJSONObject(index)?.let { JSONObject(it.toString()) }
             }
     }
+    val radioLinks = remember(topology) {
+        val array = topology.optJSONArray("radioLinks")
+        if (array == null) emptyList() else
+            (0 until array.length()).mapNotNull { index ->
+                array.optJSONObject(index)?.let { JSONObject(it.toString()) }
+            }
+    }
+    val radioState by RadioManager.state.collectAsState()
     val selfId = topology.optString("selfId")
-    val visibleTransfers = transfers.filter { it.status != "offered" }.takeLast(3)
-    val offeredFile = transfers.firstOrNull {
+    val visibleTransfers = if (isRadioMode) emptyList() else transfers.filter { it.status != "offered" }.takeLast(3)
+    val offeredFile = if (isRadioMode) null else transfers.firstOrNull {
         it.direction == "incoming" && it.status == "offered" &&
             (!it.isChatMessage || it.peerId != activeConversation?.id)
     }
@@ -376,24 +414,38 @@ private fun MeshGraphScreen() {
             nodes = nodes,
             links = links,
             selfId = selfId,
-            activeTransfers = transfers.filter { it.status == "transferring" },
-            meshTransferActivities = meshTransferActivities,
+            activeTransfers = if (isRadioMode) emptyList() else transfers.filter { it.status == "transferring" },
+            meshTransferActivities = if (isRadioMode) emptyList() else meshTransferActivities,
             messagePulses = messagePulses,
+            radioLinks = radioLinks,
+            accentColor = MaterialTheme.colorScheme.primary,
             onPeerTap = { peer ->
                 if (peer.isSelf) {
-                    pendingFileBroadcast = true
-                    filePicker.launch(arrayOf("*/*"))
+                    if (isRadioMode) {
+                        val toggleBroadcast = {
+                            if (!RadioManager.toggleBroadcast()) {
+                                Toast.makeText(
+                                    context,
+                                    "End the current radio session first",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                        if (radioState.broadcasting) toggleBroadcast()
+                        else withMicrophonePermission(toggleBroadcast)
+                    } else {
+                        pendingFileBroadcast = true
+                        filePicker.launch(arrayOf("*/*"))
+                    }
                 } else {
-                    selectedPeer = fakeDevices.firstOrNull { it.id == peer.id }
-                        ?: PeerNetworkState.connectionInfo(peer.id)
+                    selectedPeer = PeerNetworkState.connectionInfo(peer.id)
                     if (selectedPeer == null) {
                         Toast.makeText(context, "Device is no longer connected", Toast.LENGTH_SHORT).show()
                     }
                 }
             },
             onPeerLongPress = { peer ->
-                activeConversation = fakeDevices.firstOrNull { it.id == peer.id }
-                    ?: PeerNetworkState.connectionInfo(peer.id)
+                activeConversation = PeerNetworkState.connectionInfo(peer.id)
             },
             onSelfLongPress = {
                 messageTarget = PeerTarget(selfId, "All connected devices", isSelf = true)
@@ -408,32 +460,63 @@ private fun MeshGraphScreen() {
             }
         )
 
-        Surface(
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp),
-            color = Color(0xE016202B),
-            shape = RoundedCornerShape(18.dp),
-            onClick = {
-                val next = fakeDevices.size + 1
-                fakeDevices = fakeDevices + PeerConnectionInfo(
-                    id = "demo-device-$next",
-                    name = "Test Device $next",
-                    ipAddress = "192.0.2.${next.coerceAtMost(254)}",
-                    latencyMs = listOf(38L, 142L, 420L)[(next - 1) % 3]
-                )
-            }
+        Text(
+            if (isRadioMode) "Mesh Radio" else "Mesh Transfer",
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 58.dp, end = 18.dp)
+                .clickable { onModeChange(!isRadioMode) },
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.labelLarge
+        )
+
+        if (radioState.broadcasting || radioState.activePeerId != null ||
+            radioState.waitingPeerId != null || radioState.receivingBroadcastFrom != null
         ) {
-            Text(
-                "+ Add test device",
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                color = PeerNodeColor,
-                style = MaterialTheme.typography.labelLarge
-            )
+            val radioPeerId = radioState.activePeerId
+                ?: radioState.waitingPeerId
+                ?: radioState.receivingBroadcastFrom
+            val radioPeerName = radioPeerId?.let { id ->
+                PeerNetworkState.peers[id]?.optString("name")
+                    ?: PeerNetworkState.knownPeers[id]?.optString("name")
+            }
+            Surface(
+                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 18.dp),
+                color = PanelColor,
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        when {
+                            radioState.broadcasting && PeerNetworkState.radioCapablePeerIds().isEmpty() ->
+                                "Broadcasting · waiting for devices"
+                            radioState.broadcasting -> "Broadcasting voice"
+                            radioState.waitingPeerId != null -> "Waiting for ${radioPeerName ?: "device"}"
+                            radioState.activePeerId != null -> "Radio · ${radioPeerName ?: "connected device"}"
+                            else -> "Receiving broadcast"
+                        },
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (radioState.broadcasting || radioState.activePeerId != null) {
+                        TextButton(onClick = { RadioManager.stopCurrentSession() }) {
+                            Text("End", color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
         }
 
         if (activeConversation != null) {
             ConversationScreen(
                 peer = activeConversation!!,
-                onBack = { activeConversation = null }
+                onBack = { activeConversation = null },
+                allowAttachments = !isRadioMode
             )
         }
 
@@ -544,6 +627,19 @@ private fun MeshGraphScreen() {
         val peer = selectedPeer!!
         DeviceActionSheet(
             peer = peer,
+            radioMode = isRadioMode,
+            onOpenRadioConversation = {
+                selectedPeer = null
+                if (!PeerNetworkState.isRadioCapable(peer.id)) {
+                    Toast.makeText(context, "This device needs a Radio Mode-capable SciNET version", Toast.LENGTH_SHORT).show()
+                } else {
+                    withMicrophonePermission {
+                        if (!RadioManager.requestConversation(peer.id)) {
+                            Toast.makeText(context, "Could not request a radio conversation", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            },
             onDismiss = { selectedPeer = null },
             onSendFiles = {
                 selectedPeer = null
@@ -560,6 +656,56 @@ private fun MeshGraphScreen() {
                 activeConversation = peer
                 selectedPeer = null
             }
+        )
+    }
+
+    if (radioState.incomingRequestPeerId != null) {
+        val requestPeerId = radioState.incomingRequestPeerId!!
+        val requestPeerName = PeerNetworkState.peers[requestPeerId]?.optString("name")
+            ?.ifBlank { "SciNET device" } ?: "SciNET device"
+        AlertDialog(
+            onDismissRequest = { RadioManager.rejectIncomingRequest(requestPeerId) },
+            title = { Text("Radio conversation request") },
+            text = {
+                Text(
+                    "$requestPeerName wants to start a two-way voice conversation.",
+                    color = LabelColor
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onModeChange(true)
+                    activeConversation = null
+                    coroutineScope.launch {
+                        delay(120L)
+                        withMicrophonePermission {
+                            if (!RadioManager.acceptIncomingRequest(requestPeerId)) {
+                                Toast.makeText(context, "Could not start the radio conversation", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }) { Text("Accept") }
+            },
+            dismissButton = {
+                TextButton(onClick = { RadioManager.rejectIncomingRequest(requestPeerId) }) { Text("Decline") }
+            },
+            containerColor = Color(0xFF121923),
+            titleContentColor = LocalNodeColor,
+            textContentColor = LabelColor
+        )
+    }
+
+    if (radioState.waitingPeerId != null) {
+        AlertDialog(
+            onDismissRequest = { RadioManager.stopCurrentSession() },
+            title = { Text("Requesting radio conversation") },
+            text = { Text("Waiting for the other device to accept.", color = LabelColor) },
+            confirmButton = {
+                TextButton(onClick = { RadioManager.stopCurrentSession() }) { Text("Cancel request") }
+            },
+            containerColor = Color(0xFF121923),
+            titleContentColor = LocalNodeColor,
+            textContentColor = LabelColor
         )
     }
 
@@ -725,6 +871,8 @@ private fun MeshGraph(
     activeTransfers: List<TransferUiItem>,
     meshTransferActivities: List<MeshTransferActivity>,
     messagePulses: List<MessagePulse>,
+    radioLinks: List<JSONObject>,
+    accentColor: Color,
     onPeerTap: (PeerTarget) -> Unit,
     onPeerLongPress: (PeerTarget) -> Unit,
     onSelfLongPress: () -> Unit,
@@ -750,6 +898,13 @@ private fun MeshGraph(
         .filter { it.optString("id").isNotBlank() && (it.optString("id") == selfId || it.optBoolean("self") || it.optBoolean("connected")) }
         .distinctBy { it.optString("id") }
         .sortedBy { it.optString("id") }
+    val activeRadioPairs = remember(radioLinks) {
+        radioLinks.mapNotNull { link ->
+            val a = link.optString("a")
+            val b = link.optString("b")
+            if (a.isBlank() || b.isBlank()) null else listOf(a, b).sorted().joinToString("|")
+        }.toSet()
+    }
     val connectionSnapshot = connectedNodeSnapshot
         .filterNot { it.optString("id") == selfId || it.optBoolean("self") }
         .map { it.optString("id") }.toSet()
@@ -875,12 +1030,35 @@ private fun MeshGraph(
                 val a = positions[firstId] ?: continue
                 val b = positions[secondId] ?: continue
                 val localLink = firstId == selfId || secondId == selfId
-                drawLine(
-                    color = ActiveLinkColor.copy(alpha = if (localLink) 0.78f else 0.62f),
-                    start = a,
-                    end = b,
-                    strokeWidth = if (localLink) 1.55.dp.toPx() else 1.3.dp.toPx()
-                )
+                val radioActive = listOf(firstId, secondId).sorted().joinToString("|") in activeRadioPairs
+                if (radioActive) {
+                    val glowPulse = 0.14f + 0.08f * (0.5f + 0.5f * sin(animationTime / 380.0).toFloat())
+                    drawLine(
+                        color = accentColor.copy(alpha = glowPulse),
+                        start = a,
+                        end = b,
+                        strokeWidth = 11.dp.toPx()
+                    )
+                    drawLine(
+                        color = accentColor.copy(alpha = 0.92f),
+                        start = a,
+                        end = b,
+                        strokeWidth = 2.1.dp.toPx()
+                    )
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.38f),
+                        start = a,
+                        end = b,
+                        strokeWidth = 0.65.dp.toPx()
+                    )
+                } else {
+                    drawLine(
+                        color = accentColor.copy(alpha = if (localLink) 0.78f else 0.62f),
+                        start = a,
+                        end = b,
+                        strokeWidth = if (localLink) 1.55.dp.toPx() else 1.3.dp.toPx()
+                    )
+                }
             }
         }
 
@@ -897,7 +1075,7 @@ private fun MeshGraph(
             )
         )
         drawCircle(
-            color = PeerNodeColor.copy(alpha = 0.42f * (1f - signalPhase)),
+            color = accentColor.copy(alpha = 0.42f * (1f - signalPhase)),
             radius = (signalMaxRadius * signalPhase).coerceAtLeast(0.5f),
             center = center,
             style = Stroke(width = 1.15.dp.toPx())
@@ -934,7 +1112,7 @@ private fun MeshGraph(
         connectionEffects.forEach { effect ->
             val point = positions[effect.id] ?: effect.position ?: return@forEach
             val progress = ((animationTime - effect.startedAt).coerceAtLeast(0L) / 850f).coerceIn(0f, 1f)
-            val effectColor = if (effect.connected) PeerNodeColor else Color(0xFFE28B83)
+            val effectColor = if (effect.connected) accentColor else Color(0xFFE28B83)
             val alpha = (1f - progress) * 0.52f
             val radius = peerRadius + 5.dp.toPx() + progress * 24.dp.toPx()
             drawCircle(
@@ -966,7 +1144,7 @@ private fun MeshGraph(
             val isConnected = isSelf || node.optBoolean("connected")
             val nodeColor = when {
                 isSelf -> LocalNodeColor
-                isConnected -> PeerNodeColor
+                isConnected -> accentColor
                 else -> OfflineNodeColor
             }
             val radius = if (isSelf) 9.dp.toPx() else peerRadius
@@ -985,7 +1163,7 @@ private fun MeshGraph(
                 )
             } else if (isConnected) {
                 drawCircle(
-                    color = PeerNodeColor.copy(alpha = 0.10f),
+                    color = accentColor.copy(alpha = 0.10f),
                     radius = 17.dp.toPx(),
                     center = point
                 )

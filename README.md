@@ -4,6 +4,8 @@
 
 There is no central host, cloud relay, Windows companion server, or manual IP entry.
 
+Mesh Transfer and Mesh Radio are two modes of the same peer mesh. Radio uses low-latency PCM audio frames over the existing peer WebSockets. Broadcast audio is relayed through radio-capable peers automatically; a one-to-one radio conversation requires the receiving device to accept the request. Text conversations remain available in Radio Mode, while file transfers are stopped and disabled until Mesh Transfer is selected again.
+
 ## Current scope
 
 - Automatic local discovery using Android NSD / mDNS (DNS-SD).
@@ -13,6 +15,8 @@ There is no central host, cloud relay, Windows companion server, or manual IP en
 - Peer-to-peer file transfer with chunked transfers and pause, resume and cancel.
 - Text messages and chat attachments.
 - Peer-to-peer folder transfers and voice messages.
+- Mesh Radio mode with hands-free broadcast audio and consent-based two-way radio conversations.
+- Mesh-wide radio activity indicators and a separate Radio Mode accent theme.
 
 SciNET Link is a mesh-network Android app, separate from SciNET Remote. It does not provide PC input, clipboard synchronization, Windows process management or screen mirroring.
 

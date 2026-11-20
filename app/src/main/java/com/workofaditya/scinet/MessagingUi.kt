@@ -103,7 +103,6 @@ import kotlinx.coroutines.delay
 
 private val MessengerBackground = Color(0xFF080B10)
 private val MessengerPanel = Color(0xFF121923)
-private val MessengerAccent = Color(0xFF83C9B0)
 private val MessengerText = Color(0xFFEAF1F4)
 private val MessengerMuted = Color(0xFF8F9DA9)
 
@@ -114,7 +113,9 @@ internal fun DeviceActionSheet(
     onDismiss: () -> Unit,
     onSendFiles: () -> Unit,
     onSendFolder: () -> Unit,
-    onOpenMessages: () -> Unit
+    onOpenMessages: () -> Unit,
+    radioMode: Boolean = false,
+    onOpenRadioConversation: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var livePeer by remember(peer.id) { mutableStateOf(peer) }
@@ -127,7 +128,7 @@ internal fun DeviceActionSheet(
     }
 
     val qualityColor = when (livePeer.linkQuality) {
-        "Good" -> MessengerAccent
+        "Good" -> MaterialTheme.colorScheme.primary
         "Fair" -> Color(0xFFE7C77A)
         "Poor" -> Color(0xFFE28B83)
         else -> MessengerMuted
@@ -173,24 +174,39 @@ internal fun DeviceActionSheet(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                DeviceActionRow(
-                    icon = Icons.Default.AttachFile,
-                    title = "Send files",
-                    description = "Share one or more files",
-                    onClick = onSendFiles
-                )
-                DeviceActionRow(
-                    icon = Icons.Default.FolderOpen,
-                    title = "Send folder",
-                    description = "Package a folder and share it",
-                    onClick = onSendFolder
-                )
-                DeviceActionRow(
-                    icon = Icons.Default.ChatBubbleOutline,
-                    title = "Messages",
-                    description = "Open your conversation",
-                    onClick = onOpenMessages
-                )
+                if (radioMode) {
+                    DeviceActionRow(
+                        icon = Icons.Default.Mic,
+                        title = "Radio conversation",
+                        description = "Request a two-way live voice connection",
+                        onClick = onOpenRadioConversation
+                    )
+                    DeviceActionRow(
+                        icon = Icons.Default.ChatBubbleOutline,
+                        title = "Msg conversation",
+                        description = "Open a text-only conversation",
+                        onClick = onOpenMessages
+                    )
+                } else {
+                    DeviceActionRow(
+                        icon = Icons.Default.AttachFile,
+                        title = "Send files",
+                        description = "Share one or more files",
+                        onClick = onSendFiles
+                    )
+                    DeviceActionRow(
+                        icon = Icons.Default.FolderOpen,
+                        title = "Send folder",
+                        description = "Package a folder and share it",
+                        onClick = onSendFolder
+                    )
+                    DeviceActionRow(
+                        icon = Icons.Default.ChatBubbleOutline,
+                        title = "Messages",
+                        description = "Open your conversation",
+                        onClick = onOpenMessages
+                    )
+                }
             }
             }
         }
@@ -214,10 +230,10 @@ private fun DeviceActionRow(
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Box(
-            modifier = Modifier.size(42.dp).clip(CircleShape).background(MessengerAccent.copy(alpha = 0.10f)),
+            modifier = Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, null, tint = MessengerAccent, modifier = Modifier.size(20.dp))
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = MessengerText, fontWeight = FontWeight.Medium)
@@ -229,7 +245,8 @@ private fun DeviceActionRow(
 @Composable
 internal fun ConversationScreen(
     peer: PeerConnectionInfo,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    allowAttachments: Boolean = true
 ) {
     val context = LocalContext.current
     var messages by remember(peer.id) { mutableStateOf(ChatStore.messages(context, peer.id)) }
@@ -412,7 +429,7 @@ internal fun ConversationScreen(
                     maxLines = 1
                 )
             }
-            Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(MessengerAccent))
+            Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
             Spacer(Modifier.width(10.dp))
         }
 
@@ -452,7 +469,7 @@ internal fun ConversationScreen(
         }
 
         AnimatedVisibility(
-            visible = isRecording,
+            visible = allowAttachments && isRecording,
             enter = fadeIn() + slideInVertically { it / 3 },
             exit = fadeOut() + slideOutVertically { it / 3 }
         ) {
@@ -474,8 +491,10 @@ internal fun ConversationScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            IconButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !isRecording) {
-                Icon(Icons.Default.AttachFile, contentDescription = "Attach file", tint = MessengerMuted)
+            if (allowAttachments) {
+                IconButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !isRecording) {
+                    Icon(Icons.Default.AttachFile, contentDescription = "Attach file", tint = MessengerMuted)
+                }
             }
             OutlinedTextField(
                 value = draft,
@@ -494,9 +513,9 @@ internal fun ConversationScreen(
                         Toast.makeText(context, "Message could not be sent. Check that the device is connected.", Toast.LENGTH_SHORT).show()
                     }
                 }) {
-                    Icon(Icons.Default.Send, contentDescription = "Send message", tint = MessengerAccent)
+                    Icon(Icons.Default.Send, contentDescription = "Send message", tint = MaterialTheme.colorScheme.primary)
                 }
-            } else {
+            } else if (allowAttachments) {
                 IconButton(onClick = {
                     if (isRecording) {
                         stopRecording()
@@ -512,7 +531,7 @@ internal fun ConversationScreen(
                     Icon(
                         if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
                         contentDescription = if (isRecording) "Stop and send voice message" else "Record voice message",
-                        tint = if (isRecording) Color(0xFFE28B83) else MessengerAccent
+                        tint = if (isRecording) Color(0xFFE28B83) else MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -560,7 +579,7 @@ private fun ConversationMessageBubble(
             Text(
                 "BROADCAST",
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                color = MessengerAccent,
+                color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold
             )
@@ -618,7 +637,7 @@ private fun FileMessageContent(
             Icon(
                 if (message.kind == "folder") Icons.Default.FolderOpen else Icons.Default.InsertDriveFile,
                 null,
-                tint = MessengerAccent,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(24.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
@@ -649,7 +668,7 @@ private fun VoiceMessageContent(
 ) {
     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Default.Mic, null, tint = MessengerAccent, modifier = Modifier.size(20.dp))
+            Icon(Icons.Default.Mic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             Text("Voice message", color = MessengerText, style = MaterialTheme.typography.bodyMedium)
         }
         when {
@@ -671,12 +690,12 @@ private fun AttachmentActions(
     when {
         message.status == "offered" && !message.outgoing -> {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onAccept) { Text("Accept", color = MessengerAccent) }
+                TextButton(onClick = onAccept) { Text("Accept", color = MaterialTheme.colorScheme.primary) }
                 TextButton(onClick = onDecline) { Text("Decline", color = MessengerMuted) }
             }
         }
         message.status == "completed" && !message.attachmentUri.isNullOrBlank() -> {
-            TextButton(onClick = onOpen) { Text("Open file", color = MessengerAccent) }
+            TextButton(onClick = onOpen) { Text("Open file", color = MaterialTheme.colorScheme.primary) }
         }
         else -> AttachmentStatus(message.status)
     }
@@ -695,7 +714,7 @@ private fun AttachmentStatus(status: String) {
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (status == "completed") {
-            Icon(Icons.Default.Check, null, tint = MessengerAccent, modifier = Modifier.size(14.dp))
+            Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
         }
         Text(label, color = MessengerMuted, style = MaterialTheme.typography.labelSmall)
     }
@@ -760,7 +779,7 @@ private fun VoicePlayback(uri: String) {
             Icon(
                 if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                 contentDescription = if (isPlaying) "Pause voice message" else "Play voice message",
-                tint = MessengerAccent
+                tint = MaterialTheme.colorScheme.primary
             )
         }
         Text(
@@ -821,7 +840,7 @@ internal fun IncomingMessagePopup(
                     .width(3.dp)
                     .height(34.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(MessengerAccent)
+                    .background(MaterialTheme.colorScheme.primary)
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -829,7 +848,7 @@ internal fun IncomingMessagePopup(
             ) {
                 Text(
                     message.peerName,
-                    color = MessengerAccent,
+                    color = MaterialTheme.colorScheme.primary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
