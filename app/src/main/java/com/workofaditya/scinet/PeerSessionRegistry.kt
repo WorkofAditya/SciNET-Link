@@ -123,7 +123,9 @@ internal class PeerSessionRegistry {
                 if (sessions.putIfAbsent(peerId, next) == null) return next
                 continue
             }
-            if (current.state == State.CONNECTED) return null
+            if (current.state == State.CONNECTED ||
+                (current.state == State.CONNECTING && current.direction == Direction.INBOUND)
+            ) return null
             if (sessions.replace(peerId, current, next)) return next
         }
     }
