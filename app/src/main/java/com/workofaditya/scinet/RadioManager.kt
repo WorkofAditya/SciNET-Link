@@ -350,7 +350,6 @@ internal object RadioManager {
                     .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
                     .setAudioFormat(format)
                     .setBufferSizeInBytes(recordBuffer)
-                    .setPerformanceMode(AudioRecord.PERFORMANCE_MODE_LOW_LATENCY)
                     .build()
             }.getOrNull()
             if (newRecorder == null || newRecorder.state != AudioRecord.STATE_INITIALIZED) {
