@@ -1314,25 +1314,30 @@ class PeerNetworkService : Service() {
                 })
                 sockets[peer.id] = socket
 
-                val connected = withTimeoutOrNull(8.seconds) { opened.await() } ?: false
-                if (!connected) {
-                    socket.cancel()
-                } else {
-                    while (isActive && !closed.isCompleted && endpoints.containsKey(peer.id)) {
-                        delay(5.seconds)
-                        if (!socket.send(
-                                JSONObject()
-                                    .put("type", "heartbeat")
-                                    .put("sentAt", System.currentTimeMillis())
-                                    .put("topology", PeerNetworkState.topology())
-                                    .toString()
-                            )
-                        ) break
+                try {
+                    val connected = withTimeoutOrNull(8.seconds) { opened.await() } ?: false
+                    if (!connected) {
+                        socket.cancel()
+                    } else {
+                        while (isActive && !closed.isCompleted && endpoints.containsKey(peer.id)) {
+                            delay(5.seconds)
+                            if (!socket.send(
+                                    JSONObject()
+                                        .put("type", "heartbeat")
+                                        .put("sentAt", System.currentTimeMillis())
+                                        .put("topology", PeerNetworkState.topology())
+                                        .toString()
+                                )
+                            ) break
+                        }
                     }
+                } finally {
+                    // A cancelled handshake must not leave a socket, sender, or
+                    // queued audio frame attached to the next connection attempt.
+                    sockets.remove(peer.id, socket)
+                    socket.cancel()
+                    clearConnectionState()
                 }
-
-                sockets.remove(peer.id, socket)
-                clearConnectionState()
                 if (isActive && endpoints.containsKey(peer.id)) delay(3.seconds)
                 }
             } finally {
