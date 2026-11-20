@@ -131,7 +131,8 @@ internal class PeerSessionRegistry {
     fun markConnected(session: Session): Boolean {
         while (true) {
             val current = sessions[session.peerId] ?: return false
-            if (current.token != session.token || current.state == State.CONNECTED) return false
+            if (current.token != session.token) return false
+            if (current.state == State.CONNECTED) return true
             val connected = current.copy(
                 state = State.CONNECTED,
                 changedAt = System.currentTimeMillis(),
