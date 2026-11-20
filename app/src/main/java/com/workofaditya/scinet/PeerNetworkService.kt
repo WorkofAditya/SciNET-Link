@@ -605,16 +605,29 @@ class PeerNetworkService : Service() {
 
                         if (hello?.optString("type") != "hello" ||
                             remoteId.isBlank() || remoteId.length > 64 ||
-                            remoteId == deviceId || remoteId >= deviceId ||
+                            remoteId == deviceId ||
                             version != PEER_PROTOCOL_VERSION
                         ) {
                             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Invalid SciNET peer hello"))
                             return@webSocket
                         }
 
+                        val outboundAttempt = connectionJobs[remoteId]
+                        if (remoteId > deviceId && outboundAttempt?.isActive == true) {
+                            // This device is the preferred (lower-ID) dialer and
+                            // already has an outbound attempt in progress.
+                            close(CloseReason(CloseReason.Codes.NORMAL, "Preferred peer connection is in progress"))
+                            return@webSocket
+                        }
                         if (PeerNetworkState.peers[remoteId]?.optBoolean("connected") == true) {
                             close(CloseReason(CloseReason.Codes.NORMAL, "Peer is already connected"))
                             return@webSocket
+                        }
+                        if (remoteId < deviceId) {
+                            // A preferred inbound connection supersedes this device's
+                            // fallback dial attempt, if one was running.
+                            outboundAttempt?.cancel()
+                            sockets.remove(remoteId)?.cancel()
                         }
 
                         val remoteCapabilities = hello.optJSONArray("capabilities") ?: org.json.JSONArray()
@@ -1122,8 +1135,9 @@ class PeerNetworkService : Service() {
 
     @Synchronized
     private fun startPeerConnection(peer: PeerEndpoint) {
-        // The lower stable ID dials; the other node accepts that incoming socket.
-        if (deviceId >= peer.id) return
+        // Normally the lower ID initiates. Either side may dial as a fallback
+        // when discovery is asymmetric, but an already-connected peer wins.
+        if (PeerNetworkState.peers[peer.id]?.optBoolean("connected") == true) return
         if (connectionJobs[peer.id]?.isActive == true) return
 
         lateinit var connectionJob: kotlinx.coroutines.Job
