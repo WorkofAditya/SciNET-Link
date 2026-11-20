@@ -424,12 +424,11 @@ private fun MeshGraphScreen(
                     if (isRadioMode) {
                         val toggleBroadcast = {
                             if (!RadioManager.toggleBroadcast()) {
-                                val reason = if (PeerNetworkState.radioCapablePeerIds().isEmpty()) {
-                                    "No radio-compatible connected devices are available"
-                                } else {
-                                    "End the current radio session first"
-                                }
-                                Toast.makeText(context, reason, Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    "End the current radio session first",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                         if (radioState.broadcasting) toggleBroadcast()
@@ -493,6 +492,8 @@ private fun MeshGraphScreen(
                 ) {
                     Text(
                         when {
+                            radioState.broadcasting && PeerNetworkState.radioCapablePeerIds().isEmpty() ->
+                                "Broadcasting · waiting for devices"
                             radioState.broadcasting -> "Broadcasting voice"
                             radioState.waitingPeerId != null -> "Waiting for ${radioPeerName ?: "device"}"
                             radioState.activePeerId != null -> "Radio · ${radioPeerName ?: "connected device"}"
