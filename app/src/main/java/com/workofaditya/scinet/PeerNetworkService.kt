@@ -1006,8 +1006,8 @@ class PeerNetworkService : Service() {
                 if (service.serviceName == "SciNET-" + deviceId.take(8)) return
                 if (!service.serviceName.startsWith("SciNET-")) return
                 knownServiceInfos[service.serviceName] = service
-                serviceGenerations[service.serviceName] = discoveryEventSequence.incrementAndGet()
                 if (queuedServiceNames.add(service.serviceName)) {
+                    serviceGenerations[service.serviceName] = discoveryEventSequence.incrementAndGet()
                     serviceResolutionQueue.add(service)
                     resolveNextService()
                 }
@@ -1093,6 +1093,8 @@ class PeerNetworkService : Service() {
                 serviceResolutionQueue.clear()
                 queuedServiceNames.clear()
                 resolutionAttempts.clear()
+                knownServiceInfos.clear()
+                serviceGenerations.clear()
                 resolvingService.set(false)
                 delay(700L)
             } else {
@@ -1243,7 +1245,13 @@ class PeerNetworkService : Service() {
         }
 
         val generation = resolutionGeneration.get()
-        val serviceGeneration = serviceGenerations[service.serviceName] ?: return
+        val serviceGeneration = serviceGenerations[service.serviceName]
+        if (serviceGeneration == null) {
+            queuedServiceNames.remove(service.serviceName)
+            resolvingService.set(false)
+            scope.launch { resolveNextService() }
+            return
+        }
         val finished = AtomicBoolean(false)
         lateinit var timeoutJob: kotlinx.coroutines.Job
 
@@ -1252,7 +1260,9 @@ class PeerNetworkService : Service() {
             timeoutJob.cancel()
             if (generation != resolutionGeneration.get()) return
 
-            queuedServiceNames.remove(service.serviceName)
+            if (serviceGenerations[service.serviceName] == serviceGeneration) {
+                queuedServiceNames.remove(service.serviceName)
+            }
             resolvingService.set(false)
             if (retry && serviceGenerations[service.serviceName] == serviceGeneration) {
                 retryServiceResolution(service, generation, serviceGeneration)
