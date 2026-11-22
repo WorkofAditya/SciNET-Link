@@ -1030,6 +1030,7 @@ private fun MeshGraph(
                 val a = positions[firstId] ?: continue
                 val b = positions[secondId] ?: continue
                 val localLink = firstId == selfId || secondId == selfId
+                if (!localLink) continue
                 val radioActive = listOf(firstId, secondId).sorted().joinToString("|") in activeRadioPairs
                 if (radioActive) {
                     val glowPulse = 0.14f + 0.08f * (0.5f + 0.5f * sin(animationTime / 380.0).toFloat())
@@ -1265,10 +1266,7 @@ private fun graphNodePositions(
         }
         for (slot in 0 until ringSize) {
             val angle = if (ringSize == 2) {
-                // Avoid placing two peers on opposite ends of one diameter.
-                // That makes the peer-to-peer edge overlap both local links
-                // and visually collapses a three-node mesh into a straight line.
-                -3.0 * PI / 4.0 + (PI / 2.0 * slot) + (ring * PI / ringCount)
+                -PI / 2.0 + (PI * slot)
             } else {
                 -PI / 2.0 + (2.0 * PI * slot / ringSize) + (ring * PI / ringCount)
             }
