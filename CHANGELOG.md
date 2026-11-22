@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- [`c11e38a`](https://github.com/WorkofAditya/SciNET-Link/commit/c11e38a95d9de3a95951e07fb6e81fca1e0266ff): Restored the vertical arrangement for two peers around the current device and removed peer-to-peer graph lines, so a three-device topology displays as a straight line instead of a triangle.
+
+
 All notable changes to SciNET Link are recorded here.
 
 This is the first maintained changelog, so the 0.4.0 entry looks back over the work that led to this release. It focuses on features and fixes worth knowing about, rather than listing every formatting tweak, import correction, CI rerun or intermediate commit. Those smaller steps are still available in the [full commit history](https://github.com/WorkofAditya/SciNET-Link/commits/main).
