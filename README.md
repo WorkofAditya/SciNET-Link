@@ -4,7 +4,7 @@
 
 There is no central host, cloud relay, Windows companion server, or manual IP entry.
 
-Mesh Transfer and Mesh Radio are two modes of the same peer mesh. Radio uses low-latency PCM audio frames over the existing peer WebSockets. Broadcast audio is relayed through radio-capable peers automatically; a one-to-one radio conversation requires the receiving device to accept the request. Text conversations remain available in Radio Mode, while file transfers are stopped and disabled until Mesh Transfer is selected again.
+Mesh Transfer and Mesh Radio are two modes of the same peer mesh. Radio uses low-latency PCM audio frames over the existing peer WebSockets (24 kHz with a negotiated 16 kHz fallback for older peers). Broadcast audio is relayed through radio-capable peers automatically; a one-to-one radio conversation requires the receiving device to accept the request. The audio route follows the proximity sensor, switching between the handset earpiece and loudspeaker. Text conversations remain available in Radio Mode, while file transfers are stopped and disabled until Mesh Transfer is selected again.
 
 ## Current scope
 
