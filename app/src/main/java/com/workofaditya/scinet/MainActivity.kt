@@ -219,6 +219,7 @@ private fun MeshGraphScreen(
     var notificationHistoryInitialized by remember { mutableStateOf(false) }
     var pairingQrVisible by remember { mutableStateOf(false) }
     var legacyNetworkDialogVisible by remember { mutableStateOf(false) }
+    var pendingWifiScan by remember { mutableStateOf(false) }
     val pairingState by PairingStatus.state.collectAsState()
     var pendingPairingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val coroutineScope = rememberCoroutineScope()
@@ -274,6 +275,23 @@ private fun MeshGraphScreen(
         else Toast.makeText(context, "Camera permission is required to scan a QR code", Toast.LENGTH_LONG).show()
     }
 
+    val wifiSettings = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (pendingWifiScan) {
+            pendingWifiScan = false
+            val wifiManager = context.getSystemService(android.net.wifi.WifiManager::class.java)
+            if (wifiManager?.isWifiEnabled == true) {
+                if (context.checkSelfPermission(android.Manifest.permission.CAMERA) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) qrScanner.launch(qrScanOptions)
+                else cameraPermission.launch(android.Manifest.permission.CAMERA)
+            } else {
+                Toast.makeText(context, "Turn on Wi-Fi to scan a SciNET pairing code.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     val pairingPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -308,8 +326,8 @@ private fun MeshGraphScreen(
         legacyNetworkDialogVisible = pairingState.manualNetworkSsid != null
     }
 
-    LaunchedEffect(pairingState.phase, pairingState.isHost) {
-        if (pairingState.phase == PairingPhase.CONNECTED && !pairingState.isHost) {
+    LaunchedEffect(pairingState.phase) {
+        if (pairingState.phase == PairingPhase.CONNECTED) {
             pairingQrVisible = false
             legacyNetworkDialogVisible = false
         }
@@ -572,20 +590,6 @@ private fun MeshGraphScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (pairingState.phase != PairingPhase.IDLE) {
-                Surface(color = PanelColor, shape = RoundedCornerShape(12.dp)) {
-                    Text(
-                        pairingState.message,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        color = when (pairingState.phase) {
-                            PairingPhase.ERROR -> Color(0xFFE28B83)
-                            PairingPhase.READY, PairingPhase.CONNECTED -> PeerNodeColor
-                            else -> LabelColor
-                        },
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -604,7 +608,20 @@ private fun MeshGraphScreen(
                     Text("Show QR", modifier = Modifier.padding(start = 8.dp))
                 }
                 OutlinedButton(
-                    onClick = ::launchQrScanner,
+                    onClick = {
+                        val wifiManager = context.getSystemService(android.net.wifi.WifiManager::class.java)
+                        if (wifiManager?.isWifiEnabled != true) {
+                            pendingWifiScan = true
+                            Toast.makeText(
+                                context,
+                                "Turn on Wi-Fi to scan a SciNET pairing code. Opening Wi-Fi settings…",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            wifiSettings.launch(Intent(Settings.ACTION_WIFI_SETTINGS))
+                        } else {
+                            launchQrScanner()
+                        }
+                    },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(14.dp)
                 ) {
@@ -761,6 +778,7 @@ private fun MeshGraphScreen(
 
     if (pairingQrVisible) {
         val payload = pairingState.qrPayload
+        val pairingCode = remember(payload) { payload?.let { PairingCodeCodec.decode(it) } }
         val qrBitmap = remember(payload) {
             payload?.let { PairingCodeCodec.createQrBitmap(it) }
         }
@@ -786,7 +804,21 @@ private fun MeshGraphScreen(
                         )
                     }
                     Text(
-                        pairingState.message,
+                        when (pairingState.phase) {
+                            PairingPhase.PREPARING -> "Getting your connection ready…"
+                            PairingPhase.READY -> when (pairingCode?.mode) {
+                                PairingMode.JOIN_LAN ->
+                                    "On the other device, join this same Wi-Fi network and scan the code."
+                                PairingMode.JOIN_HOTSPOT ->
+                                    "Scan this code on the other device. It will join this temporary Wi-Fi network and connect to you."
+                                null -> "Your SciNET connection code is ready to scan."
+                            }
+                            PairingPhase.CONNECTING -> pairingState.message
+                            PairingPhase.CONNECTED -> "You're connected to the other device."
+                            PairingPhase.ERROR -> pairingState.message
+                            PairingPhase.PERMISSION_REQUIRED -> pairingState.message
+                            PairingPhase.IDLE -> "Create a connection code to invite another device."
+                        },
                         color = when (pairingState.phase) {
                             PairingPhase.ERROR -> Color(0xFFE28B83)
                             PairingPhase.READY, PairingPhase.CONNECTED -> PeerNodeColor
@@ -794,6 +826,26 @@ private fun MeshGraphScreen(
                         },
                         style = MaterialTheme.typography.bodySmall
                     )
+                    if (pairingCode?.mode == PairingMode.JOIN_HOTSPOT) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text("Wi-Fi network", color = LabelColor, style = MaterialTheme.typography.labelSmall)
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(pairingCode.ssid.orEmpty(), color = LocalNodeColor, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            Text("Password", color = LabelColor, style = MaterialTheme.typography.labelSmall)
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(pairingCode.passphrase.orEmpty(), color = LocalNodeColor, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            Text(
+                                "The other device can scan the code to join automatically, or use these details in Wi-Fi settings.",
+                                color = LabelColor,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {

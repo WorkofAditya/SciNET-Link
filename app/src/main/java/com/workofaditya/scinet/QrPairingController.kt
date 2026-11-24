@@ -46,7 +46,7 @@ internal class QrPairingController(
         PairingStatus.update(
             PairingUiState(
                 phase = PairingPhase.PREPARING,
-                message = "Checking the current network…",
+                message = "Getting your connection ready…",
                 isHost = true
             )
         )
@@ -69,7 +69,7 @@ internal class QrPairingController(
                     ssid = existingSsid,
                     passphrase = existingPassphrase
                 ),
-                "Temporary SciNET network is ready. Scan to join this device."
+                "Your temporary Wi-Fi network is ready. Scan this code on another device to connect."
             )
             return
         }
@@ -83,7 +83,7 @@ internal class QrPairingController(
                 deviceId = deviceId,
                 hostAddress = activeLan
             )
-            publishInvite(code, "Ready. Scan this QR while connected to the same Wi-Fi or Ethernet network.")
+            publishInvite(code, "Your connection code is ready. The other device should join this same Wi-Fi network before scanning.")
             return
         }
 
@@ -98,7 +98,7 @@ internal class QrPairingController(
             PairingStatus.update(
                 PairingUiState(
                     phase = PairingPhase.PERMISSION_REQUIRED,
-                    message = "Allow nearby Wi-Fi access to start a temporary connection.",
+                    message = "Allow nearby Wi-Fi access so SciNET can prepare the connection.",
                     isHost = true,
                     permissionNeeded = permission
                 )
@@ -123,7 +123,7 @@ internal class QrPairingController(
                 PairingStatus.update(
                     PairingUiState(
                         phase = PairingPhase.CONNECTING,
-                        message = "Connecting to the SciNET device…"
+                        message = "Connecting to the other SciNET device…"
                     )
                 )
                 connect(code, host, lanNetwork())
@@ -135,7 +135,7 @@ internal class QrPairingController(
                     PairingStatus.update(
                         PairingUiState(
                             phase = PairingPhase.PERMISSION_REQUIRED,
-                            message = "Allow nearby Wi-Fi access to join this temporary network.",
+                            message = "Allow nearby Wi-Fi access so SciNET can join the shared network.",
                             permissionNeeded = permission
                         )
                     )
@@ -179,7 +179,7 @@ internal class QrPairingController(
                     PairingStatus.update(
                         PairingUiState(
                             phase = PairingPhase.CONNECTING,
-                            message = "Connected to the temporary Wi-Fi network. Opening SciNET…"
+                            message = "Wi-Fi connected. Finishing your SciNET connection…"
                         )
                     )
                     connect(code, host, network)
@@ -248,7 +248,7 @@ internal class QrPairingController(
                     PairingStatus.update(
                         PairingUiState(
                             phase = PairingPhase.CONNECTING,
-                            message = "Wi-Fi connected. Opening the SciNET peer connection…"
+                            message = "Wi-Fi connected. Finishing your SciNET connection…"
                         )
                     )
                     connect(code, host, network)
@@ -350,7 +350,7 @@ internal class QrPairingController(
                 ssid = ssid,
                 passphrase = passphrase
             ),
-            "Temporary SciNET hotspot is ready. Scan this QR to connect."
+            "Your temporary Wi-Fi network is ready. Scan this code on another device to connect."
         )
     }
 

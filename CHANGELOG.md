@@ -1,3 +1,13 @@
+## Unreleased
+
+### Changed
+- When Wi-Fi is off, Scan QR opens Android Wi-Fi settings and resumes scanning after Wi-Fi is enabled.
+- Moved pairing status and connection instructions into the QR dialog, using clearer user-facing language.
+- Removed the pairing status strip above the Show QR and Scan QR buttons.
+
+### Fixed
+- The invitation QR dialog now closes automatically as soon as a peer connection succeeds.
+
 ## [Unreleased]
 
 ### Added
