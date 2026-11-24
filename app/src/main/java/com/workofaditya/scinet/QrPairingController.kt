@@ -291,10 +291,10 @@ internal class QrPairingController(
                 override fun onFailed(reason: Int) {
                     hotspotReservation = null
                     val detail = when (reason) {
-                        WifiManager.ERROR_NO_CHANNEL -> "No Wi-Fi channel is available."
-                        WifiManager.ERROR_GENERIC -> "Android could not start the hotspot."
-                        WifiManager.ERROR_INCOMPATIBLE_MODE -> "The Wi-Fi hardware is already in an incompatible mode."
-                        WifiManager.ERROR_TETHERING_DISALLOWED -> "Android does not allow a temporary hotspot right now."
+                        WifiManager.LocalOnlyHotspotCallback.ERROR_NO_CHANNEL -> "No Wi-Fi channel is available."
+                        WifiManager.LocalOnlyHotspotCallback.ERROR_GENERIC -> "Android could not start the hotspot."
+                        WifiManager.LocalOnlyHotspotCallback.ERROR_INCOMPATIBLE_MODE -> "The Wi-Fi hardware is already in an incompatible mode."
+                        WifiManager.LocalOnlyHotspotCallback.ERROR_TETHERING_DISALLOWED -> "Android does not allow a temporary hotspot right now."
                         else -> "Android could not start the hotspot (code $reason)."
                     }
                     pairingError(detail)
