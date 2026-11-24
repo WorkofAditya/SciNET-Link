@@ -73,13 +73,8 @@ internal class QrPairingController(
             return
         }
 
-        val reservation = hotspotReservation
-        if (reservation != null) {
-            publishReservationInvite(sessionId, deviceId, reservation)
-            return
-        }
-
-        val activeLan = activeLanAddress()
+        val activeLanNetwork = lanNetwork()
+        val activeLan = activeLanNetwork?.let(::localAddress)
         if (activeLan != null) {
             val code = PairingCode(
                 sessionId = sessionId,
@@ -88,6 +83,12 @@ internal class QrPairingController(
                 hostAddress = activeLan
             )
             publishInvite(code, "Ready. Scan this QR while connected to the same Wi-Fi or Ethernet network.")
+            return
+        }
+
+        val reservation = hotspotReservation
+        if (reservation != null) {
+            publishReservationInvite(sessionId, deviceId, reservation)
             return
         }
 
@@ -124,7 +125,7 @@ internal class QrPairingController(
                         message = "Connecting to the SciNET device…"
                     )
                 )
-                connect(code, host, null)
+                connect(code, host, lanNetwork())
             }
 
             PairingMode.JOIN_HOTSPOT -> {
@@ -242,6 +243,7 @@ internal class QrPairingController(
                         return
                     }
                     val network = currentWifiNetwork()
+                    joinedNetwork = network
                     PairingStatus.update(
                         PairingUiState(
                             phase = PairingPhase.CONNECTING,
@@ -389,13 +391,17 @@ internal class QrPairingController(
         }
     }
 
-    private fun activeLanAddress(): String? {
-        val network = connectivity.activeNetwork ?: return null
-        val capabilities = connectivity.getNetworkCapabilities(network) ?: return null
-        if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-        ) return null
-        return localAddress(network)
+    private fun lanNetwork(): Network? {
+        val candidates = buildList {
+            connectivity.activeNetwork?.let(::add)
+            addAll(connectivity.allNetworks)
+        }.distinct()
+        return candidates.firstOrNull { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@firstOrNull false
+            (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) &&
+                localAddress(network) != null
+        }
     }
 
     private fun localAddress(network: Network): String? =
