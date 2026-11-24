@@ -6,17 +6,12 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSpecifier
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.net.NetworkRequest
-import android.net.wifi.WifiInfo
-import android.net.NetworkInfo
-import android.net.LinkProperties
-import android.net.RouteInfo
 import java.net.Inet4Address
 
 /**
@@ -213,47 +208,66 @@ internal class QrPairingController(
 
     @Suppress("DEPRECATION")
     private fun joinLegacyHotspot(code: PairingCode, ssid: String, passphrase: String) {
-        runCatching {
-            val config = WifiConfiguration().apply {
-                SSID = "\"" + ssid + "\""
-                preSharedKey = "\"" + passphrase + "\""
-            }
-            val existing = wifiManager.configuredNetworks.orEmpty()
-                .firstOrNull { it.SSID?.trim('"') == ssid }
-            val networkId = if (existing != null) existing.networkId else wifiManager.addNetwork(config)
-            if (networkId < 0) throw IllegalStateException("Android rejected the hotspot credentials.")
-            if (!wifiManager.enableNetwork(networkId, true) || !wifiManager.reconnect()) {
-                throw IllegalStateException("Android could not switch to the temporary hotspot.")
-            }
+        // WifiManager.addNetwork/enableNetwork are disabled for modern-targeting
+        // apps, even when running on old Android releases. Let Android's own
+        // Wi-Fi screen handle network selection on Android 8 and 9.
+        PairingStatus.update(
+            PairingUiState(
+                phase = PairingPhase.CONNECTING,
+                message = "Join $ssid in Wi-Fi Settings. SciNET will connect as soon as the phone joins it.",
+                manualNetworkSsid = ssid,
+                manualNetworkPassphrase = passphrase
+            )
+        )
 
-            PairingStatus.update(PairingUiState(phase = PairingPhase.CONNECTING, message = "Joining the temporary Wi-Fi network…"))
-            handler.post(object : Runnable {
-                var attempts = 0
+        legacyJoinRunnable?.let(handler::removeCallbacks)
+        val runnable = object : Runnable {
+            private var attempts = 0
 
-                override fun run() {
-                    if (stopped) return
-                    val info = runCatching { wifiManager.connectionInfo }.getOrNull()
-                    val connected = info?.networkId == networkId && info.ipAddress != 0
-                    if (connected) {
-                        joinedSsid = ssid
-                        joinedPassphrase = passphrase
-                        val host = code.hostAddress ?: gatewayAddressFromDhcp()
-                        if (host == null) {
-                            pairingError("Joined the hotspot but could not find its gateway address.")
-                        } else {
-                            connect(code, host, null)
-                        }
-                    } else if (++attempts >= 60) {
-                        pairingError("Android did not connect to the temporary hotspot.")
-                    } else {
-                        handler.postDelayed(this, 500L)
+            override fun run() {
+                if (stopped) return
+                val info = runCatching { wifiManager.connectionInfo }.getOrNull()
+                val connectedSsid = info?.ssid?.trim('"')
+                val hasAddress = info != null && info.ipAddress != 0
+                val matchesNetwork = connectedSsid == ssid ||
+                    connectedSsid.isNullOrBlank() || connectedSsid == "<unknown ssid>"
+
+                if (hasAddress && matchesNetwork) {
+                    legacyJoinRunnable = null
+                    joinedSsid = ssid
+                    joinedPassphrase = passphrase
+                    val host = code.hostAddress ?: gatewayAddressFromDhcp()
+                    if (host == null) {
+                        pairingError("The phone joined the hotspot but Android did not provide its gateway address.")
+                        return
                     }
+                    val network = currentWifiNetwork()
+                    PairingStatus.update(
+                        PairingUiState(
+                            phase = PairingPhase.CONNECTING,
+                            message = "Wi-Fi connected. Opening the SciNET peer connection…"
+                        )
+                    )
+                    connect(code, host, network)
+                } else if (++attempts >= 180) {
+                    legacyJoinRunnable = null
+                    pairingError("The phone has not joined $ssid. Connect to it in Wi-Fi Settings, then scan the QR again.")
+                } else {
+                    handler.postDelayed(this, 1_000L)
                 }
-            })
-        }.onFailure {
-            pairingError("Could not join the temporary hotspot: " + (it.message ?: "Wi-Fi error"))
+            }
         }
+        legacyJoinRunnable = runnable
+        handler.postDelayed(runnable, 1_000L)
     }
+
+    private fun currentWifiNetwork(): Network? =
+        connectivity.allNetworks.firstOrNull { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@firstOrNull false
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                connectivity.getLinkProperties(network)?.linkAddresses
+                    ?.any { it.address is Inet4Address } == true
+        }
 
     private fun startTemporaryHotspot(sessionId: String, deviceId: String) {
         PairingStatus.update(
@@ -428,6 +442,8 @@ internal class QrPairingController(
 
     fun stop() {
         stopped = true
+        legacyJoinRunnable?.let(handler::removeCallbacks)
+        legacyJoinRunnable = null
         hotspotJoinCallback?.let { callback ->
             runCatching { connectivity.unregisterNetworkCallback(callback) }
         }

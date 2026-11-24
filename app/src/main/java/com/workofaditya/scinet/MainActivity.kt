@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import android.widget.Toast
@@ -217,6 +218,7 @@ private fun MeshGraphScreen(
     var knownIncomingMessageIds by remember { mutableStateOf(emptySet<String>()) }
     var notificationHistoryInitialized by remember { mutableStateOf(false) }
     var pairingQrVisible by remember { mutableStateOf(false) }
+    var legacyNetworkDialogVisible by remember { mutableStateOf(false) }
     val pairingState by PairingStatus.state.collectAsState()
     var pendingPairingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val coroutineScope = rememberCoroutineScope()
@@ -302,9 +304,14 @@ private fun MeshGraphScreen(
         }
     }
 
+    LaunchedEffect(pairingState.manualNetworkSsid) {
+        legacyNetworkDialogVisible = pairingState.manualNetworkSsid != null
+    }
+
     LaunchedEffect(pairingState.phase, pairingState.isHost) {
         if (pairingState.phase == PairingPhase.CONNECTED && !pairingState.isHost) {
             pairingQrVisible = false
+            legacyNetworkDialogVisible = false
         }
     }
 
@@ -713,6 +720,44 @@ private fun MeshGraphScreen(
         }
     }
 
+
+    if (legacyNetworkDialogVisible && pairingState.manualNetworkSsid != null) {
+        val ssid = pairingState.manualNetworkSsid!!
+        val passphrase = pairingState.manualNetworkPassphrase.orEmpty()
+        AlertDialog(
+            onDismissRequest = { legacyNetworkDialogVisible = false },
+            title = { Text("Join the temporary Wi-Fi") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "This Android version needs the system Wi-Fi screen to join a new network. Connect to the network below; SciNET will finish pairing automatically.",
+                        color = LabelColor,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text("Network", color = LabelColor, style = MaterialTheme.typography.labelSmall)
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(ssid, color = LocalNodeColor, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Text("Password", color = LabelColor, style = MaterialTheme.typography.labelSmall)
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(passphrase, color = LocalNodeColor, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    legacyNetworkDialogVisible = false
+                    context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+                }) { Text("Open Wi-Fi Settings") }
+            },
+            dismissButton = {
+                TextButton(onClick = { legacyNetworkDialogVisible = false }) { Text("Close") }
+            },
+            containerColor = Color(0xFF121923),
+            titleContentColor = LocalNodeColor,
+            textContentColor = LabelColor
+        )
+    }
 
     if (pairingQrVisible) {
         val payload = pairingState.qrPayload

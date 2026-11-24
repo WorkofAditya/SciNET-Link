@@ -51,7 +51,9 @@ internal data class PairingUiState(
     val qrPayload: String? = null,
     val isHost: Boolean = false,
     val peerName: String? = null,
-    val permissionNeeded: String? = null
+    val permissionNeeded: String? = null,
+    val manualNetworkSsid: String? = null,
+    val manualNetworkPassphrase: String? = null
 )
 
 internal object PairingStatus {
