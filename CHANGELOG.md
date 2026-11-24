@@ -2,22 +2,22 @@
 
 ### Added
 
-- Added QR-based peer pairing for an existing Wi-Fi/Ethernet LAN and for Android's temporary local-only hotspot when no LAN is available.
-- Added QR scanning that joins the advertised network and connects to the exact SciNET device encoded in the pairing code.
+- [`4e2d536`](https://github.com/WorkofAditya/SciNET-Link/commit/4e2d536c48d7f2e87e7d22a7427c616f38e19d33): Added QR-based peer pairing for an existing Wi-Fi/Ethernet LAN and for Android's temporary local-only hotspot when no LAN is available.
+- [`4e2d536`](https://github.com/WorkofAditya/SciNET-Link/commit/4e2d536c48d7f2e87e7d22a7427c616f38e19d33), [`fe30ee2`](https://github.com/WorkofAditya/SciNET-Link/commit/fe30ee2996280a2ebb5379ce80ef15635aaa7d3a): Added QR scanning that joins the advertised network and connects to the exact SciNET device encoded in the pairing code.
 
 ### Changed
 
-- Added an Android 8 and 9 handoff to Wi-Fi Settings for hotspot QR codes. SciNET detects when the phone joins the advertised network and then completes pairing.
-- Kept normal mDNS discovery and existing peer connections as the default. QR pairing only adds an explicit connection path and does not replace a live LAN connection.
-- Bound QR-paired WebSocket and file-download traffic to the joined Android network so a phone can keep its normal internet connection separate.
+- [`7efc467`](https://github.com/WorkofAditya/SciNET-Link/commit/7efc467d4fba9c521cf8f2e1c13a3facaec09b54), [`338d47c`](https://github.com/WorkofAditya/SciNET-Link/commit/338d47c0765a98ec41d659a0ecba2086ae6d48d1): Added an Android 8 and 9 handoff to Wi-Fi Settings for hotspot QR codes. SciNET detects when the phone joins the advertised network and then completes pairing.
+- [`4e2d536`](https://github.com/WorkofAditya/SciNET-Link/commit/4e2d536c48d7f2e87e7d22a7427c616f38e19d33): Kept normal mDNS discovery and existing peer connections as the default. QR pairing only adds an explicit connection path and does not replace a live LAN connection.
+- [`4e2d536`](https://github.com/WorkofAditya/SciNET-Link/commit/4e2d536c48d7f2e87e7d22a7427c616f38e19d33), [`08e5daf`](https://github.com/WorkofAditya/SciNET-Link/commit/08e5daf9f146511b275662596849e21a33e315c8): Bound QR-paired WebSocket and file-download traffic to the joined Android network so a phone can keep its normal internet connection separate.
 - [`c11e38a`](https://github.com/WorkofAditya/SciNET-Link/commit/c11e38a95d9de3a95951e07fb6e81fca1e0266ff): Restored the vertical arrangement for two peers around the current device and removed peer-to-peer graph lines, so a three-device topology displays as a straight line instead of a triangle.
-- When Wi-Fi is off, Scan QR opens Android Wi-Fi settings and resumes scanning after Wi-Fi is enabled.
-- Moved pairing status and connection instructions into the QR dialog, using clearer user-facing language.
-- Removed the pairing status strip above the Show QR and Scan QR buttons.
+- [`e0376f4`](https://github.com/WorkofAditya/SciNET-Link/commit/e0376f4e34b28f43dd00d70160720818efc92288): When Wi-Fi is off, Scan QR opens Android Wi-Fi settings and resumes scanning after Wi-Fi is enabled.
+- [`e0376f4`](https://github.com/WorkofAditya/SciNET-Link/commit/e0376f4e34b28f43dd00d70160720818efc92288): Moved pairing status and connection instructions into the QR dialog, using clearer user-facing language.
+- [`e0376f4`](https://github.com/WorkofAditya/SciNET-Link/commit/e0376f4e34b28f43dd00d70160720818efc92288): Removed the pairing status strip above the Show QR and Scan QR buttons.
 
 ### Fixed
 
-- The invitation QR dialog now closes automatically as soon as a peer connection succeeds.
+- [`e0376f4`](https://github.com/WorkofAditya/SciNET-Link/commit/e0376f4e34b28f43dd00d70160720818efc92288): The invitation QR dialog now closes automatically as soon as a peer connection succeeds.
 
 ## [0.4.0] - 2026-11-22
 
