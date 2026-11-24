@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+### Added
+
+- Added QR-based peer pairing for an existing Wi-Fi/Ethernet LAN and for Android's temporary local-only hotspot when no LAN is available.
+- Added QR scanning that joins the advertised network and connects to the exact SciNET device encoded in the pairing code.
+
+### Changed
+
+- Kept normal mDNS discovery and existing peer connections as the default. QR pairing only adds an explicit connection path and does not replace a live LAN connection.
+- Bound QR-paired WebSocket and file-download traffic to the joined Android network so a phone can keep its normal internet connection separate.
+
+
 ### Changed
 
 - [`c11e38a`](https://github.com/WorkofAditya/SciNET-Link/commit/c11e38a95d9de3a95951e07fb6e81fca1e0266ff): Restored the vertical arrangement for two peers around the current device and removed peer-to-peer graph lines, so a three-device topology displays as a straight line instead of a triangle.

@@ -7,6 +7,7 @@ on:
       - feature/**
       - phase1/**
       - fix/**
+      - phase3/**
   pull_request:
     branches:
       - main

@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import android.widget.Toast
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -39,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,7 +49,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -209,6 +216,9 @@ private fun MeshGraphScreen(
     var notificationVisible by remember { mutableStateOf(false) }
     var knownIncomingMessageIds by remember { mutableStateOf(emptySet<String>()) }
     var notificationHistoryInitialized by remember { mutableStateOf(false) }
+    var pairingQrVisible by remember { mutableStateOf(false) }
+    val pairingState by PairingStatus.state.collectAsState()
+    var pendingPairingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val coroutineScope = rememberCoroutineScope()
 
     var pendingAudioAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -229,6 +239,82 @@ private fun MeshGraphScreen(
         } else {
             pendingAudioAction = action
             microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    val qrScanOptions = remember {
+        ScanOptions().apply {
+            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            setPrompt("Scan a SciNET pairing code")
+            setBeepEnabled(false)
+            setOrientationLocked(false)
+        }
+    }
+    val qrScanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents
+        if (!contents.isNullOrBlank()) {
+            if (PairingCodeCodec.decode(contents) == null) {
+                Toast.makeText(context, "This is not a valid SciNET pairing QR", Toast.LENGTH_SHORT).show()
+            } else {
+                val action = {
+                    requestPairingAction(context, ACTION_PAIRING_SCAN_QR, contents)
+                }
+                pendingPairingAction = action
+                action()
+            }
+        }
+    }
+
+    val cameraPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) qrScanner.launch(qrScanOptions)
+        else Toast.makeText(context, "Camera permission is required to scan a QR code", Toast.LENGTH_LONG).show()
+    }
+
+    val pairingPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingPairingAction
+        pendingPairingAction = null
+        if (granted) {
+            action?.invoke()
+        } else {
+            PairingStatus.update(
+                PairingUiState(
+                    phase = PairingPhase.ERROR,
+                    message = "Nearby Wi-Fi permission was not granted."
+                )
+            )
+        }
+    }
+
+    LaunchedEffect(pairingState.permissionNeeded) {
+        val permission = pairingState.permissionNeeded ?: return@LaunchedEffect
+        if (context.checkSelfPermission(permission) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            val action = pendingPairingAction
+            pendingPairingAction = null
+            action?.invoke()
+        } else {
+            pairingPermission.launch(permission)
+        }
+    }
+
+    LaunchedEffect(pairingState.phase, pairingState.isHost) {
+        if (pairingState.phase == PairingPhase.CONNECTED && !pairingState.isHost) {
+            pairingQrVisible = false
+        }
+    }
+
+    fun launchQrScanner() {
+        if (context.checkSelfPermission(android.Manifest.permission.CAMERA) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            qrScanner.launch(qrScanOptions)
+        } else {
+            cameraPermission.launch(android.Manifest.permission.CAMERA)
         }
     }
 
@@ -470,6 +556,57 @@ private fun MeshGraphScreen(
             style = MaterialTheme.typography.labelLarge
         )
 
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (pairingState.phase != PairingPhase.IDLE) {
+                Surface(color = PanelColor, shape = RoundedCornerShape(12.dp)) {
+                    Text(
+                        pairingState.message,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        color = when (pairingState.phase) {
+                            PairingPhase.ERROR -> Color(0xFFE28B83)
+                            PairingPhase.READY, PairingPhase.CONNECTED -> PeerNodeColor
+                            else -> LabelColor
+                        },
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = {
+                        pairingQrVisible = true
+                        val action = { requestPairingAction(context, ACTION_PAIRING_SHOW_QR) }
+                        pendingPairingAction = action
+                        action()
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Filled.QrCode, contentDescription = null)
+                    Text("Show QR", modifier = Modifier.padding(start = 8.dp))
+                }
+                OutlinedButton(
+                    onClick = ::launchQrScanner,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                    Text("Scan QR", modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+
         if (radioState.broadcasting || radioState.activePeerId != null ||
             radioState.waitingPeerId != null || radioState.receivingBroadcastFrom != null
         ) {
@@ -481,7 +618,9 @@ private fun MeshGraphScreen(
                     ?: PeerNetworkState.knownPeers[id]?.optString("name")
             }
             Surface(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 18.dp),
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 104.dp),
                 color = PanelColor,
                 shape = RoundedCornerShape(18.dp)
             ) {
@@ -526,7 +665,7 @@ private fun MeshGraphScreen(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
-                    .padding(bottom = if (activeConversation != null) 88.dp else 12.dp),
+                    .padding(bottom = if (activeConversation != null) 176.dp else 96.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 visibleTransfers.forEach { item ->
@@ -551,7 +690,7 @@ private fun MeshGraphScreen(
             visible = notificationVisible && currentNotification != null,
             modifier = Modifier.align(Alignment.BottomCenter)
                 .padding(horizontal = 12.dp)
-                .padding(bottom = if (visibleTransfers.isNotEmpty()) 174.dp else 28.dp),
+                .padding(bottom = if (visibleTransfers.isNotEmpty()) 252.dp else 116.dp),
             enter = fadeIn(animationSpec = tween(160)) +
                 slideInVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) { -it / 3 } +
                 scaleIn(animationSpec = tween(220, easing = FastOutSlowInEasing), initialScale = 0.97f),
@@ -574,6 +713,52 @@ private fun MeshGraphScreen(
         }
     }
 
+
+    if (pairingQrVisible) {
+        val payload = pairingState.qrPayload
+        val qrBitmap = remember(payload) {
+            payload?.let { PairingCodeCodec.createQrBitmap(it) }
+        }
+        AlertDialog(
+            onDismissRequest = { pairingQrVisible = false },
+            title = { Text("Connect another device") },
+            text = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (qrBitmap != null) {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "SciNET device pairing QR code",
+                            modifier = Modifier.size(232.dp)
+                        )
+                    } else {
+                        Text(
+                            "Preparing a connection…",
+                            color = LabelColor,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    Text(
+                        pairingState.message,
+                        color = when (pairingState.phase) {
+                            PairingPhase.ERROR -> Color(0xFFE28B83)
+                            PairingPhase.READY, PairingPhase.CONNECTED -> PeerNodeColor
+                            else -> LabelColor
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pairingQrVisible = false }) { Text("Close") }
+            },
+            containerColor = Color(0xFF121923),
+            titleContentColor = LocalNodeColor,
+            textContentColor = LabelColor
+        )
+    }
 
     if (apkShareSession != null) {
         val session = apkShareSession!!

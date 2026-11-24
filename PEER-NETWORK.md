@@ -18,6 +18,12 @@ SciNET Link is a local-network peer mesh. Every running Android installation is 
 
 SciNET Link does not route file payloads through another peer. A device shown in the graph is interactive only while it has a direct active connection.
 
+## QR pairing
+
+The Show QR action first uses an existing Wi-Fi or Ethernet address. When there is no local network to share, it starts Android's temporary Local-Only Hotspot and places the network credentials and SciNET device identity in the QR code. Scan QR joins that network when needed, then opens the same peer WebSocket used by LAN discovery. QR pairing does not use Wi-Fi Direct and does not replace a peer connection that is already active.
+
+On Android 10 and newer, joining an app-requested Wi-Fi network is mediated by Android and may display its system approval prompt. The temporary hotspot has no internet access; it is only a local link between nearby devices. The app keeps its host reservation alive while the network service is running.
+
 ## Discovery and connection
 
 Each node advertises DNS-SD service type `_scinet._tcp.` on port 8765. TXT attributes contain its stable ID, display name, platform, protocol version and WebSocket path.

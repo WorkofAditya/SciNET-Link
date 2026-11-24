@@ -636,6 +636,9 @@ internal object FileTransferManager {
             val host = peer.optString("host")
             val port = peer.optInt("port", 8765)
             if (host.isBlank() || port !in 1..65535) throw IllegalStateException("Peer endpoint unavailable")
+            val peerNetworkClient = PeerNetworkState.networkForPeer(record.peerId)?.let { network ->
+                httpClient.newBuilder().socketFactory(network.socketFactory).build()
+            } ?: httpClient
 
             var offset = record.transferredBytes
             while (offset < record.totalBytes && scope.isActive) {
@@ -651,7 +654,7 @@ internal object FileTransferManager {
                     .header("X-SciNET-From", PeerNetworkState.localDeviceId)
                     .get()
                     .build()
-                val response = withContext(Dispatchers.IO) { httpClient.newCall(request).execute() }
+                val response = withContext(Dispatchers.IO) { peerNetworkClient.newCall(request).execute() }
                 val bytes = response.use {
                     if (!it.isSuccessful) {
                         throw IllegalStateException("Sender could not provide a file chunk (${it.code})")
