@@ -38,6 +38,7 @@ internal class QrPairingController(
     private var joinedNetwork: Network? = null
     private var joinedSsid: String? = null
     private var joinedPassphrase: String? = null
+    private var legacyJoinRunnable: Runnable? = null
     private var stopped = false
 
     fun showQr(deviceId: String) {
