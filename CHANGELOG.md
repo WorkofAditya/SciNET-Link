@@ -1,13 +1,3 @@
-## Unreleased
-
-### Changed
-- When Wi-Fi is off, Scan QR opens Android Wi-Fi settings and resumes scanning after Wi-Fi is enabled.
-- Moved pairing status and connection instructions into the QR dialog, using clearer user-facing language.
-- Removed the pairing status strip above the Show QR and Scan QR buttons.
-
-### Fixed
-- The invitation QR dialog now closes automatically as soon as a peer connection succeeds.
-
 ## [Unreleased]
 
 ### Added
@@ -20,12 +10,14 @@
 - Added an Android 8 and 9 handoff to Wi-Fi Settings for hotspot QR codes. SciNET detects when the phone joins the advertised network and then completes pairing.
 - Kept normal mDNS discovery and existing peer connections as the default. QR pairing only adds an explicit connection path and does not replace a live LAN connection.
 - Bound QR-paired WebSocket and file-download traffic to the joined Android network so a phone can keep its normal internet connection separate.
-
-
-### Changed
-
 - [`c11e38a`](https://github.com/WorkofAditya/SciNET-Link/commit/c11e38a95d9de3a95951e07fb6e81fca1e0266ff): Restored the vertical arrangement for two peers around the current device and removed peer-to-peer graph lines, so a three-device topology displays as a straight line instead of a triangle.
+- When Wi-Fi is off, Scan QR opens Android Wi-Fi settings and resumes scanning after Wi-Fi is enabled.
+- Moved pairing status and connection instructions into the QR dialog, using clearer user-facing language.
+- Removed the pairing status strip above the Show QR and Scan QR buttons.
 
+### Fixed
+
+- The invitation QR dialog now closes automatically as soon as a peer connection succeeds.
 
 ## [0.4.0] - 2026-11-22
 
