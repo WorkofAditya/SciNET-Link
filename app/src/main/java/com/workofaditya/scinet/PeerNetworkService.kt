@@ -1511,8 +1511,8 @@ class PeerNetworkService : Service() {
 
     @Synchronized
     private fun startPeerConnection(peer: PeerEndpoint) {
-        // Only the lower device ID dials. Discovery order cannot create a
-        // second connection in the opposite direction.
+        // LAN discovery has one deterministic dialer. An explicit QR scan is
+        // the exception: the person scanning is the one who starts that socket.
         if (peer.transport == "lan" && !PeerSessionRegistry.shouldInitiate(deviceId, peer.id)) return
         if (PeerNetworkState.peers[peer.id]?.optBoolean("connected") == true) return
         if (connectionJobs[peer.id]?.isActive == true) return
@@ -1525,10 +1525,16 @@ class PeerNetworkService : Service() {
         lateinit var connectionJob: kotlinx.coroutines.Job
         connectionJob = scope.launch(start = CoroutineStart.LAZY) {
             try {
+                var firstDial = true
                 while (isActive) {
-                // Always use the latest resolved address. A DHCP/network change can
-                // replace the endpoint while a previous connection attempt is ending.
-                val currentPeer = endpoints[peer.id] ?: break
+                // The first QR dial must keep its invitation token and requested
+                // network even if mDNS resolves the same device at the same time.
+                val currentPeer = if (firstDial && peer.transport == "qr") {
+                    peer
+                } else {
+                    endpoints[peer.id] ?: break
+                }
+                firstDial = false
                 val opened = CompletableDeferred<Boolean>()
                 val closed = CompletableDeferred<Unit>()
                 val audioQueue = Channel<ByteArray>(Channel.UNLIMITED)
