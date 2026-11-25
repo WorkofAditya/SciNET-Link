@@ -356,25 +356,27 @@ private fun MeshGraphScreen(
         }
 
         if (pendingFileBroadcast && uris.isNotEmpty()) {
-            runCatching { SciNETDropManager.start(context, uris) }
-                .onSuccess { session ->
+            coroutineScope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) { SciNETDropManager.start(context, uris) }
+                }.onSuccess { session ->
                     dropSession = session
                     broadcastedDropToken = null
                     if (session == null) {
                         Toast.makeText(
                             context,
-                            "SciNET Drop needs an active Wi-Fi or Ethernet network",
+                            "Could not prepare SciNET Drop. Check the local network and file access.",
                             Toast.LENGTH_LONG
                         ).show()
                     }
-                }
-                .onFailure {
+                }.onFailure {
                     Toast.makeText(
                         context,
                         "Could not start SciNET Drop: ${it.message ?: "unknown error"}",
                         Toast.LENGTH_LONG
                     ).show()
                 }
+            }
         } else if (!pendingFileBroadcast) {
             pendingFilePeer?.let { target ->
                 uris.forEach { uri ->
@@ -997,13 +999,27 @@ private fun MeshGraphScreen(
                 TextButton(
                     enabled = broadcastedDropToken != session.token && PeerNetworkState.peers.isNotEmpty(),
                     onClick = {
-                        val sent = SciNETDropManager.broadcast(context, session.token)
                         broadcastedDropToken = session.token
-                        Toast.makeText(
-                            context,
-                            if (sent > 0) "Broadcast started" else "No connected devices",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        coroutineScope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    SciNETDropManager.broadcast(context, session.token)
+                                }
+                            }.onSuccess { sent ->
+                                Toast.makeText(
+                                    context,
+                                    if (sent > 0) "Broadcast started" else "No connected devices",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }.onFailure {
+                                broadcastedDropToken = null
+                                Toast.makeText(
+                                    context,
+                                    "Broadcast failed: ${it.message ?: "unknown error"}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
                     }
                 ) {
                     Text("Broadcast")
