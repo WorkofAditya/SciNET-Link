@@ -959,7 +959,7 @@ private fun MeshGraphScreen(
                 Image(
                     bitmap = qrBitmap.asImageBitmap(),
                     contentDescription = "SciNET Drop QR code",
-                    modifier = Modifier.size(240.dp).align(Alignment.CenterHorizontally)
+                    modifier = Modifier.size(240.dp)
                 )
             },
             confirmButton = {},
