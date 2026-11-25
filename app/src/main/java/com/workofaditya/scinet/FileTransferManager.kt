@@ -41,7 +41,8 @@ internal data class TransferUiItem(
     val openUri: Uri?,
     val mimeType: String,
     val isChatMessage: Boolean,
-    val messageKind: String
+    val messageKind: String,
+    val isDrop: Boolean = false
 )
 
 internal data class MessagePulse(
@@ -79,16 +80,18 @@ private class TransferRecord(
     @Volatile var transferredBytes: Long = 0L,
     @Volatile var status: String,
     val isChatMessage: Boolean = false,
-    val messageKind: String = "file"
+    val messageKind: String = "file",
+    val isDrop: Boolean = false
 ) {
     fun snapshot() = TransferUiItem(
         id, peerId, peerName, fileName, totalBytes,
         transferredBytes.coerceIn(0L, totalBytes),
         direction, status,
-        if (direction == "outgoing") sourceUri else savedUri,
+        if (isDrop) null else if (direction == "outgoing") sourceUri else savedUri,
         mimeType,
         isChatMessage,
-        messageKind
+        messageKind,
+        isDrop
     )
 }
 
@@ -118,12 +121,69 @@ internal object FileTransferManager {
         records.entries.removeIf { entry ->
             val record = entry.value
             record.status == "completed" &&
+                !record.isDrop &&
                 record.completedAt > 0L &&
                 now - record.completedAt >= 3_000L
         }
         return records.values
             .map { synchronized(it) { it.snapshot() } }
             .sortedBy { it.id }
+    }
+
+    fun registerDrop(
+        transferId: String,
+        fileName: String,
+        totalBytes: Long,
+        mimeType: String,
+        sourceUri: Uri
+    ) {
+        records[transferId] = TransferRecord(
+            id = transferId,
+            peerId = "browser",
+            peerName = "Browser download",
+            fileName = fileName,
+            totalBytes = totalBytes,
+            direction = "outgoing",
+            mimeType = mimeType,
+            sourceUri = sourceUri,
+            status = "offering",
+            isDrop = true
+        )
+    }
+
+    fun startDrop(transferId: String) {
+        val record = records[transferId] ?: return
+        if (record.isDrop && record.status == "offering") {
+            record.status = "transferring"
+        }
+    }
+
+    fun pauseDrop(transferId: String) {
+        val record = records[transferId] ?: return
+        if (!record.isDrop) return
+        synchronized(record) {
+            if (record.status == "transferring") record.status = "offering"
+        }
+    }
+
+    fun updateDropProgress(transferId: String, position: Long, completed: Boolean) {
+        val record = records[transferId] ?: return
+        if (!record.isDrop) return
+        synchronized(record) {
+            if (record.status in setOf("cancelled", "failed")) return
+            record.transferredBytes = maxOf(
+                record.transferredBytes,
+                position.coerceIn(0L, record.totalBytes)
+            )
+            if (completed && record.transferredBytes >= record.totalBytes) {
+                record.status = "completed"
+                record.completedAt = System.currentTimeMillis()
+            }
+        }
+    }
+
+    fun removeDrop(transferId: String) {
+        records[transferId]?.takeIf { it.isDrop }?.let { records.remove(transferId, it) }
     }
 
     fun messagePulses(): List<MessagePulse> {
@@ -182,6 +242,7 @@ internal object FileTransferManager {
         records.values.toList().forEach { record ->
             val status = synchronized(record) { record.status }
             when {
+                record.isDrop -> SciNETDropManager.endForTransfer(record.id)
                 record.direction == "incoming" && status == "offered" ->
                     declineIncoming(context, record.id)
                 status in setOf("offering", "transferring", "paused", "verifying") ->

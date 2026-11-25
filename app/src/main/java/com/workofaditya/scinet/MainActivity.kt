@@ -208,6 +208,8 @@ private fun MeshGraphScreen(
     var messageTarget by remember { mutableStateOf<PeerTarget?>(null) }
     var messageDraft by remember { mutableStateOf("") }
     var pendingFileBroadcast by remember { mutableStateOf(false) }
+    var dropSession by remember { mutableStateOf<SciNETDropSession?>(null) }
+    var broadcastedDropToken by remember { mutableStateOf<String?>(null) }
     var apkShareSession by remember { mutableStateOf<ApkShareSession?>(null) }
     var selectedPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var activeConversation by remember { mutableStateOf<PeerConnectionInfo?>(null) }
@@ -351,10 +353,31 @@ private fun MeshGraphScreen(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            if (pendingFileBroadcast) {
-                FileTransferManager.beginOutgoingToAll(context, uri)
-            } else {
-                pendingFilePeer?.let { target ->
+        }
+
+        if (pendingFileBroadcast && uris.isNotEmpty()) {
+            runCatching { SciNETDropManager.start(context, uris) }
+                .onSuccess { session ->
+                    dropSession = session
+                    broadcastedDropToken = null
+                    if (session == null) {
+                        Toast.makeText(
+                            context,
+                            "SciNET Drop needs an active Wi-Fi or Ethernet network",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+                .onFailure {
+                    Toast.makeText(
+                        context,
+                        "Could not start SciNET Drop: ${it.message ?: "unknown error"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+        } else if (!pendingFileBroadcast) {
+            pendingFilePeer?.let { target ->
+                uris.forEach { uri ->
                     FileTransferManager.beginOutgoing(
                         context = context,
                         peerId = target.id,
@@ -366,6 +389,7 @@ private fun MeshGraphScreen(
                 }
             }
         }
+
         pendingFilePeer = null
         pendingFileBroadcast = false
     }
@@ -408,6 +432,7 @@ private fun MeshGraphScreen(
         while (true) {
             topology = PeerNetworkState.topology()
             transfers = FileTransferManager.items()
+            dropSession = SciNETDropManager.currentSession()
             delay(300)
         }
     }
@@ -525,7 +550,7 @@ private fun MeshGraphScreen(
             nodes = nodes,
             links = links,
             selfId = selfId,
-            activeTransfers = if (isRadioMode) emptyList() else transfers.filter { it.status == "transferring" },
+            activeTransfers = if (isRadioMode) emptyList() else transfers.filter { it.status == "transferring" && !it.isDrop },
             meshTransferActivities = if (isRadioMode) emptyList() else meshTransferActivities,
             messagePulses = messagePulses,
             radioLinks = radioLinks,
@@ -701,7 +726,14 @@ private fun MeshGraphScreen(
                                 if (item.status == "paused") "resume" else "pause"
                             )
                         },
-                        onCancel = { FileTransferManager.dismissTransfer(context, item.id) },
+                        onCancel = {
+                            if (item.isDrop) {
+                                SciNETDropManager.endForTransfer(item.id)
+                                dropSession = null
+                            } else {
+                                FileTransferManager.dismissTransfer(context, item.id)
+                            }
+                        },
                         onOpen = {
                             item.openUri?.let { openTransferredFile(context, it, item.mimeType) }
                         }
@@ -898,6 +930,94 @@ private fun MeshGraphScreen(
             },
             dismissButton = {
                 TextButton(onClick = { apkShareSession = null }) { Text("Close") }
+            },
+            containerColor = Color(0xFF121923),
+            titleContentColor = LocalNodeColor,
+            textContentColor = LabelColor
+        )
+    }
+
+    if (dropSession != null) {
+        val session = dropSession!!
+        val qrBitmap = remember(session.token) {
+            PairingCodeCodec.createQrBitmap(session.url, 560)
+        }
+        val totalBytes = session.files.sumOf { it.size }
+        val fileLabel = if (session.files.size == 1) {
+            session.files.single().fileName
+        } else {
+            "${session.files.size} files"
+        }
+
+        AlertDialog(
+            onDismissRequest = {
+                SciNETDropManager.end(session.token)
+                dropSession = null
+            },
+            title = { Text("SciNET Drop") },
+            text = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Image(
+                        bitmap = qrBitmap.asImageBitmap(),
+                        contentDescription = "SciNET Drop QR code",
+                        modifier = Modifier.size(216.dp)
+                    )
+                    Text(
+                        fileLabel,
+                        color = LocalNodeColor,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        if (session.files.size == 1) formatBytes(totalBytes) else "${formatBytes(totalBytes)} total",
+                        color = LabelColor,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(
+                        onClick = {
+                            context.getSystemService(ClipboardManager::class.java)
+                                .setPrimaryClip(ClipData.newPlainText("SciNET Drop link", session.url))
+                            Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+                        }
+                    ) {
+                        Text("Copy link")
+                    }
+                    Text(
+                        "Broadcast to connected devices?",
+                        color = LabelColor,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = broadcastedDropToken != session.token && PeerNetworkState.peers.isNotEmpty(),
+                    onClick = {
+                        val sent = SciNETDropManager.broadcast(context, session.token)
+                        broadcastedDropToken = session.token
+                        Toast.makeText(
+                            context,
+                            if (sent > 0) "Broadcast started" else "No connected devices",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                ) {
+                    Text("Broadcast")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        SciNETDropManager.end(session.token)
+                        dropSession = null
+                    }
+                ) {
+                    Text("End sharing")
+                }
             },
             containerColor = Color(0xFF121923),
             titleContentColor = LocalNodeColor,
@@ -1123,7 +1243,7 @@ private fun TransferRow(
                     )
                 }
             }
-            if (!terminal && item.status != "offering" && item.status != "verifying") {
+            if (!terminal && item.status != "offering" && item.status != "verifying" && !item.isDrop) {
                 IconButton(onClick = onPauseResume, modifier = Modifier.size(34.dp)) {
                     Icon(
                         imageVector = if (item.status == "paused") Icons.Default.PlayArrow else Icons.Default.Pause,

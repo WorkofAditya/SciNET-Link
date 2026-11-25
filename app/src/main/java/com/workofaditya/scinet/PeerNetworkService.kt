@@ -742,6 +742,59 @@ class PeerNetworkService : Service() {
                     get("/api/peer/topology") {
                         call.respondText(PeerNetworkState.topology().toString(), ContentType.Application.Json)
                     }
+                    get("/drop/{token}") {
+                        val token = call.parameters["token"].orEmpty()
+                        val session = SciNETDropManager.resolve(token, call.request.local.remoteHost)
+                        if (session == null) {
+                            call.respondText("This SciNET Drop link is invalid or has expired.", ContentType.Text.Plain, HttpStatusCode.NotFound)
+                        } else {
+                            call.response.header(HttpHeaders.CacheControl, "no-store")
+                            if (session.files.size == 1) {
+                                call.respondRedirect("/drop/$token/0")
+                            } else {
+                                call.respondText(SciNETDropManager.downloadPage(session), ContentType.Text.Html)
+                            }
+                        }
+                    }
+                    get("/drop/{token}/{index}") {
+                        val token = call.parameters["token"].orEmpty()
+                        val index = call.parameters["index"]?.toIntOrNull()
+                        val session = SciNETDropManager.resolve(token, call.request.local.remoteHost)
+                        val file = index?.let { session?.files?.getOrNull(it) }
+                        if (session == null || file == null) {
+                            call.respondText("This SciNET Drop link is invalid or has expired.", ContentType.Text.Plain, HttpStatusCode.NotFound)
+                            return@get
+                        }
+
+                        call.response.header(HttpHeaders.CacheControl, "no-store")
+                        val range = SciNETDropManager.parseRange(
+                            call.request.headers[HttpHeaders.Range],
+                            file.size
+                        )
+                        if (range == null) {
+                            call.response.header(HttpHeaders.ContentRange, "bytes */${file.size}")
+                            call.respondText("", ContentType.Text.Plain, HttpStatusCode.RequestedRangeNotSatisfiable)
+                            return@get
+                        }
+
+                        call.response.header(HttpHeaders.AcceptRanges, "bytes")
+                        call.response.header(HttpHeaders.ContentDisposition, SciNETDropManager.contentDisposition(file.fileName))
+                        call.response.header(HttpHeaders.ContentLength, range.length.toString())
+                        if (range.partial) {
+                            call.response.header(
+                                HttpHeaders.ContentRange,
+                                "bytes ${range.start}-${range.end}/${file.size}"
+                            )
+                        }
+                        val contentType = runCatching { ContentType.parse(file.mimeType) }
+                            .getOrDefault(ContentType.Application.OctetStream)
+                        call.respondOutputStream(
+                            contentType = contentType,
+                            status = if (range.partial) HttpStatusCode.PartialContent else HttpStatusCode.OK
+                        ) {
+                            SciNETDropManager.writeRange(token, file.index, range, this)
+                        }
+                    }
                     get("/api/transfers/{transferId}/chunk") {
                         val remoteHost = call.request.local.remoteHost
                         val senderId = call.request.headers["X-SciNET-From"].orEmpty()
