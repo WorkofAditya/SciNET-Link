@@ -256,13 +256,6 @@ span{color:#b1beca;white-space:nowrap;font-size:13px}
         }
     }
 
-    fun broadcast(context: Context, token: String): Int {
-        val session = currentSession()?.takeIf { it.token == token } ?: return 0
-        return session.files.sumOf { file ->
-            FileTransferManager.beginOutgoingToAll(context, file.uri)
-        }
-    }
-
     private fun stopCurrent() {
         val session = activeSession ?: return
         activeSession = null
