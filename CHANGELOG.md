@@ -22,6 +22,10 @@
 
 - [`e0376f4`](https://github.com/WorkofAditya/SciNET-Link/commit/e0376f4e34b28f43dd00d70160720818efc92288): The invitation QR dialog now closes automatically as soon as a peer connection succeeds.
 
+### Removed
+
+- [`89aafe2`](https://github.com/WorkofAditya/SciNET-Link/commit/89aafe27fd67926e4a55259dcba25ad6824e52e1): Removed SciNET Drop file broadcasting functionality.
+
 ## [0.4.0] - 2026-11-22
 
 ### Added
@@ -86,7 +90,6 @@
 
 ### Removed
 
-- [`89aafe2`](https://github.com/WorkofAditya/SciNET-Link/commit/89aafe27fd67926e4a55259dcba25ad6824e52e1): Removed SciNET Drop file broadcasting functionality.
 - [`19e2277`](https://github.com/WorkofAditya/SciNET-Link/commit/19e22771e8ec852b48898d66bd56b40ea5df73d9): Removed simulated devices from the normal discovery view so it reflects actual peers rather than test entries.
 - [`912b90e`](https://github.com/WorkofAditya/SciNET-Link/commit/912b90ed659fee20202fd4240af3dfddaa08a779), [`0bae0fd`](https://github.com/WorkofAditya/SciNET-Link/commit/0bae0fd59801db1a9f8450113ff70c61fe2cba36): Removed demo chat replies and replaced the temporary messaging behaviour with real incoming-message handling.
 - [`15b4ded`](https://github.com/WorkofAditya/SciNET-Link/commit/15b4ded837e26c9b1ddc53efa115e6d4c4175109): Archived the earlier web frontend as the project moved to its native Android implementation.
