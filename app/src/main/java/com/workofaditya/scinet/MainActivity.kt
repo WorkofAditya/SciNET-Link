@@ -209,7 +209,7 @@ private fun MeshGraphScreen(
     var messageDraft by remember { mutableStateOf("") }
     var pendingFileBroadcast by remember { mutableStateOf(false) }
     var dropSession by remember { mutableStateOf<SciNETDropSession?>(null) }
-    var broadcastedDropToken by remember { mutableStateOf<String?>(null) }
+    var dropQrVisible by remember { mutableStateOf(false) }
     var apkShareSession by remember { mutableStateOf<ApkShareSession?>(null) }
     var selectedPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var activeConversation by remember { mutableStateOf<PeerConnectionInfo?>(null) }
@@ -361,7 +361,7 @@ private fun MeshGraphScreen(
                     withContext(Dispatchers.IO) { SciNETDropManager.start(context, uris) }
                 }.onSuccess { session ->
                     dropSession = session
-                    broadcastedDropToken = null
+                    dropQrVisible = session != null
                     if (session == null) {
                         Toast.makeText(
                             context,
@@ -722,6 +722,7 @@ private fun MeshGraphScreen(
                 visibleTransfers.forEach { item ->
                     TransferRow(
                         item = item,
+                        onClick = { if (item.isDrop && dropSession != null) dropQrVisible = true },
                         onPauseResume = {
                             FileTransferManager.control(
                                 context, item.id,
@@ -939,102 +940,30 @@ private fun MeshGraphScreen(
         )
     }
 
-    if (dropSession != null) {
+    if (dropSession != null && dropQrVisible) {
         val session = dropSession!!
         val qrBitmap = remember(session.token) {
             PairingCodeCodec.createQrBitmap(session.url, 560)
         }
-        val totalBytes = session.files.sumOf { it.size }
-        val fileLabel = if (session.files.size == 1) {
-            session.files.single().fileName
-        } else {
-            "${session.files.size} files"
-        }
-
         AlertDialog(
-            onDismissRequest = {
-                SciNETDropManager.end(session.token)
-                dropSession = null
+            onDismissRequest = { dropQrVisible = false },
+            title = {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("SciNET Drop", modifier = Modifier.weight(1f))
+                    IconButton(onClick = { dropQrVisible = false }) {
+                        Icon(Icons.Default.Close, contentDescription = "Close QR popup")
+                    }
+                }
             },
-            title = { Text("SciNET Drop") },
             text = {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Image(
-                        bitmap = qrBitmap.asImageBitmap(),
-                        contentDescription = "SciNET Drop QR code",
-                        modifier = Modifier.size(216.dp)
-                    )
-                    Text(
-                        fileLabel,
-                        color = LocalNodeColor,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        if (session.files.size == 1) formatBytes(totalBytes) else "${formatBytes(totalBytes)} total",
-                        color = LabelColor,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    TextButton(
-                        onClick = {
-                            context.getSystemService(ClipboardManager::class.java)
-                                .setPrimaryClip(ClipData.newPlainText("SciNET Drop link", session.url))
-                            Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
-                        }
-                    ) {
-                        Text("Copy link")
-                    }
-                    Text(
-                        "Broadcast to connected devices?",
-                        color = LabelColor,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+                Image(
+                    bitmap = qrBitmap.asImageBitmap(),
+                    contentDescription = "SciNET Drop QR code",
+                    modifier = Modifier.size(240.dp).align(Alignment.CenterHorizontally)
+                )
             },
-            confirmButton = {
-                TextButton(
-                    enabled = broadcastedDropToken != session.token && PeerNetworkState.peers.isNotEmpty(),
-                    onClick = {
-                        broadcastedDropToken = session.token
-                        coroutineScope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) {
-                                    SciNETDropManager.broadcast(context, session.token)
-                                }
-                            }.onSuccess { sent ->
-                                Toast.makeText(
-                                    context,
-                                    if (sent > 0) "Broadcast started" else "No connected devices",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }.onFailure {
-                                broadcastedDropToken = null
-                                Toast.makeText(
-                                    context,
-                                    "Broadcast failed: ${it.message ?: "unknown error"}",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                    }
-                ) {
-                    Text("Broadcast")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        SciNETDropManager.end(session.token)
-                        dropSession = null
-                    }
-                ) {
-                    Text("End sharing")
-                }
-            },
+            confirmButton = {},
+            dismissButton = {},
             containerColor = Color(0xFF121923),
             titleContentColor = LocalNodeColor,
             textContentColor = LabelColor
@@ -1205,6 +1134,7 @@ private fun MeshGraphScreen(
 @Composable
 private fun TransferRow(
     item: TransferUiItem,
+    onClick: () -> Unit,
     onPauseResume: () -> Unit,
     onCancel: () -> Unit,
     onOpen: () -> Unit
@@ -1226,8 +1156,8 @@ private fun TransferRow(
 
     Card(
         modifier = Modifier.fillMaxWidth().clickable(
-            enabled = item.status == "completed" && item.openUri != null,
-            onClick = onOpen
+            enabled = item.isDrop || (item.status == "completed" && item.openUri != null),
+            onClick = if (item.isDrop) onClick else onOpen
         ),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = PanelColor)
