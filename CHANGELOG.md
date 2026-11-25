@@ -2,7 +2,8 @@
 
 ### Added
 
-- [`433bccd`](https://github.com/WorkofAditya/SciNET-Link/commit/433bccda8fffe0f5849bafe21c84c7e257f5dcc8), [`67ebba1`](https://github.com/WorkofAditya/SciNET-Link/commit/67ebba1a23f48a9b5e46668a828289f95ea6f527): Added SciNET Drop with short-lived LAN QR links, browser downloads, streamed file delivery with HTTP Range support, optional broadcasting to connected SciNET devices, and the existing transfer-progress UI.
+- [`433bccd`](https://github.com/WorkofAditya/SciNET-Link/commit/433bccda8fffe0f5849bafe21c84c7e257f5dcc8), [`67ebba1`](https://github.com/WorkofAditya/SciNET-Link/commit/67ebba1a23f48a9b5e46668a828289f95ea6f527): Added SciNET Drop with short-lived LAN QR links, browser downloads, streamed file delivery with HTTP Range support, and the existing transfer-progress UI.
+- [`513827d`](https://github.com/WorkofAditya/SciNET-Link/commit/513827d54b13383bcf4ade1a6c82b97b0f274b17), [`89aafe2`](https://github.com/WorkofAditya/SciNET-Link/commit/89aafe27fd67926e4a55259dcba25ad6824e52e1), [`451e489`](https://github.com/WorkofAditya/SciNET-Link/commit/451e489d48d7787189f9035fdb873b7490182ffd): Simplified the SciNET Drop QR popup to display only the QR code and heading, added a close button that keeps sharing active, and allows reopening it from the transfer row. Removed file broadcasting.
 
 - [`4e2d536`](https://github.com/WorkofAditya/SciNET-Link/commit/4e2d536c48d7f2e87e7d22a7427c616f38e19d33): Added QR-based peer pairing for an existing Wi-Fi/Ethernet LAN and for Android's temporary local-only hotspot when no LAN is available.
 - [`4e2d536`](https://github.com/WorkofAditya/SciNET-Link/commit/4e2d536c48d7f2e87e7d22a7427c616f38e19d33), [`fe30ee2`](https://github.com/WorkofAditya/SciNET-Link/commit/fe30ee2996280a2ebb5379ce80ef15635aaa7d3a): Added QR scanning that joins the advertised network and connects to the exact SciNET device encoded in the pairing code.
