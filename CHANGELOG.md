@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Removed the APK artifact upload step from the Android build workflow. The workflow still builds the debug APK.
+
 ### Added
 
 - [`433bccd`](https://github.com/WorkofAditya/SciNET-Link/commit/433bccda8fffe0f5849bafe21c84c7e257f5dcc8), [`67ebba1`](https://github.com/WorkofAditya/SciNET-Link/commit/67ebba1a23f48a9b5e46668a828289f95ea6f527): Added SciNET Drop with short-lived LAN QR links, browser downloads, streamed file delivery with HTTP Range support, and the existing transfer-progress UI.
