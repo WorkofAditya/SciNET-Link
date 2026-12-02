@@ -43,6 +43,7 @@
 
 ### Fixed
 
+- [`36368ce`](https://github.com/WorkofAditya/SciNET-Link/commit/36368ce734afd4ba4234d758f0bcfe16ffbb5fc3) — *Fix update release note contrast*: Set release-note text to white with contrasting code blocks, blockquotes and links for the dark update dialog.
 - [`e0376f4`](https://github.com/WorkofAditya/SciNET-Link/commit/e0376f4e34b28f43dd00d70160720818efc92288): The invitation QR dialog now closes automatically as soon as a peer connection succeeds.
 
 - [`4077e11`](https://github.com/WorkofAditya/SciNET-Link/commit/4077e11781376fd1d5e99c0f455aae88f017c506): Prevented QR pairing from attempting a connection when no local route is available, while accepting existing Wi-Fi, Ethernet, and hotspot interfaces.
