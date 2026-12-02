@@ -35,17 +35,17 @@ private fun renderReleaseNotes(markdown: String): String {
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <style>
-            body { font-family: sans-serif; font-size: 14px; line-height: 1.5; color: #202124; margin: 0; padding: 0 2px 8px; overflow-wrap: anywhere; }
+            body { font-family: sans-serif; font-size: 14px; line-height: 1.5; color: #ffffff; margin: 0; padding: 0 2px 8px; overflow-wrap: anywhere; }
             h1, h2, h3, h4 { line-height: 1.25; margin: 16px 0 8px; }
             h1 { font-size: 1.45em; } h2 { font-size: 1.3em; } h3 { font-size: 1.15em; }
             p { margin: 8px 0; }
             ul, ol { padding-left: 22px; margin: 8px 0; }
             li { margin: 4px 0; }
-            pre, code { background: #eeeeee; border-radius: 4px; }
+            pre, code { background: #3a3a3a; color: #ffffff; border-radius: 4px; }
             code { padding: 2px 4px; }
             pre { padding: 10px; white-space: pre-wrap; }
-            blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid #9e9e9e; color: #555; }
-            a { color: #1565c0; }
+            blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid #9e9e9e; color: #d0d0d0; }
+            a { color: #8ab4f8; }
             hr { border: 0; border-top: 1px solid #cccccc; }
             img { max-width: 100%; }
           </style>
