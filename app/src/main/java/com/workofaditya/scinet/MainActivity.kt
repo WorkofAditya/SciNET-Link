@@ -332,7 +332,7 @@ private fun MeshGraphScreen(
             Toast.LENGTH_LONG
         ).show()
         runCatching {
-            hotspotSettings.launch(Intent(Settings.ACTION_TETHER_SETTINGS))
+            hotspotSettings.launch(Intent("android.settings.TETHER_SETTINGS"))
         }.onFailure {
             runCatching {
                 hotspotSettings.launch(Intent(Settings.ACTION_SETTINGS))
