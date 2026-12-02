@@ -20,9 +20,7 @@ SciNET Link does not route file payloads through another peer. A device shown in
 
 ## QR pairing
 
-The Show QR action first uses an existing Wi-Fi or Ethernet address. When there is no local network to share, it starts Android's temporary Local-Only Hotspot and places the network credentials and SciNET device identity in the QR code. Scan QR joins that network when needed, then opens the same peer WebSocket used by LAN discovery. QR pairing does not use Wi-Fi Direct and does not replace a peer connection that is already active.
-
-On Android 10 and newer, joining an app-requested Wi-Fi network is mediated by Android and the first connection to a new peer requires system approval. On Android 8 and 9, SciNET shows the SSID and password and opens Wi-Fi Settings; Android's old programmatic network-configuration APIs are disabled for apps targeting modern Android versions, so SciNET waits for the user to join and then connects automatically. The temporary hotspot has no internet access; it is only a local link between nearby devices. The app keeps its host reservation alive while the network service is running.
+Show QR shares the device's current local IPv4 address over Wi-Fi or Ethernet. An already-enabled Personal Hotspot is supported too, but SciNET never creates a temporary Wi-Fi network. If no local network is available, Show QR opens the Personal Hotspot settings. The other device must already be connected to the same Wi-Fi network or hotspot before scanning. Scan QR then connects directly to the exact SciNET device encoded in the code, using the existing peer WebSocket. QR pairing does not use Wi-Fi Direct or replace an active peer connection.
 
 ## Discovery and connection
 

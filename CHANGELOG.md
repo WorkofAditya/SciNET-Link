@@ -1,9 +1,5 @@
 ## [Unreleased]
 
-### Changed
-
-- Removed the APK artifact upload step from the Android build workflow. The workflow still builds the debug APK.
-
 ### Added
 
 - [`433bccd`](https://github.com/WorkofAditya/SciNET-Link/commit/433bccda8fffe0f5849bafe21c84c7e257f5dcc8), [`67ebba1`](https://github.com/WorkofAditya/SciNET-Link/commit/67ebba1a23f48a9b5e46668a828289f95ea6f527): Added SciNET Drop with short-lived LAN QR links, browser downloads, streamed file delivery with HTTP Range support, and the existing transfer-progress UI.
@@ -12,7 +8,12 @@
 - [`4e2d536`](https://github.com/WorkofAditya/SciNET-Link/commit/4e2d536c48d7f2e87e7d22a7427c616f38e19d33): Added QR-based peer pairing for an existing Wi-Fi/Ethernet LAN and for Android's temporary local-only hotspot when no LAN is available.
 - [`4e2d536`](https://github.com/WorkofAditya/SciNET-Link/commit/4e2d536c48d7f2e87e7d22a7427c616f38e19d33), [`fe30ee2`](https://github.com/WorkofAditya/SciNET-Link/commit/fe30ee2996280a2ebb5379ce80ef15635aaa7d3a): Added QR scanning that joins the advertised network and connects to the exact SciNET device encoded in the pairing code.
 
+- [`4077e11`](https://github.com/WorkofAditya/SciNET-Link/commit/4077e11781376fd1d5e99c0f455aae88f017c506): Added local-IP detection for an already-enabled Personal Hotspot, without creating a temporary Wi-Fi network.
+
 ### Changed
+
+- [`9a5984c`](https://github.com/WorkofAditya/SciNET-Link/commit/9a5984c21d1baf74ef581ab56dd6966cf4301976): Locked the QR scanner to portrait and added a square corner guide for framing. The guide is visual only; QR decoding and scan handling are unchanged.
+- [`5e3267b`](https://github.com/WorkofAditya/SciNET-Link/commit/5e3267bd61dd164e127ebc26f77e9ccc9445c079) — *Remove APK artifact upload from Phase 3 workflow*: Removed the APK artifact upload step. The workflow still builds the debug APK.
 
 - [`7efc467`](https://github.com/WorkofAditya/SciNET-Link/commit/7efc467d4fba9c521cf8f2e1c13a3facaec09b54), [`338d47c`](https://github.com/WorkofAditya/SciNET-Link/commit/338d47c0765a98ec41d659a0ecba2086ae6d48d1): Added an Android 8 and 9 handoff to Wi-Fi Settings for hotspot QR codes. SciNET detects when the phone joins the advertised network and then completes pairing.
 - [`4e2d536`](https://github.com/WorkofAditya/SciNET-Link/commit/4e2d536c48d7f2e87e7d22a7427c616f38e19d33): Kept normal mDNS discovery and existing peer connections as the default. QR pairing only adds an explicit connection path and does not replace a live LAN connection.
@@ -22,13 +23,20 @@
 - [`e0376f4`](https://github.com/WorkofAditya/SciNET-Link/commit/e0376f4e34b28f43dd00d70160720818efc92288): Moved pairing status and connection instructions into the QR dialog, using clearer user-facing language.
 - [`e0376f4`](https://github.com/WorkofAditya/SciNET-Link/commit/e0376f4e34b28f43dd00d70160720818efc92288): Removed the pairing status strip above the Show QR and Scan QR buttons.
 
+- [`4077e11`](https://github.com/WorkofAditya/SciNET-Link/commit/4077e11781376fd1d5e99c0f455aae88f017c506): Reworked Show QR and Scan QR to use the current Wi-Fi, Ethernet, or already-enabled hotspot connection. The relevant Android settings open only when a usable local network is missing.
+
 ### Fixed
 
 - [`e0376f4`](https://github.com/WorkofAditya/SciNET-Link/commit/e0376f4e34b28f43dd00d70160720818efc92288): The invitation QR dialog now closes automatically as soon as a peer connection succeeds.
 
+- [`4077e11`](https://github.com/WorkofAditya/SciNET-Link/commit/4077e11781376fd1d5e99c0f455aae88f017c506): Prevented QR pairing from attempting a connection when no local route is available, while accepting existing Wi-Fi, Ethernet, and hotspot interfaces.
+- [`2a10b34`](https://github.com/WorkofAditya/SciNET-Link/commit/2a10b344ba35dbd0397f91b87b95df73569f067c): Opened Personal Hotspot settings using the action string instead of a hidden Android SDK constant.
+
 ### Removed
 
 - [`89aafe2`](https://github.com/WorkofAditya/SciNET-Link/commit/89aafe27fd67926e4a55259dcba25ad6824e52e1): Removed SciNET Drop file broadcasting functionality.
+
+- [`4077e11`](https://github.com/WorkofAditya/SciNET-Link/commit/4077e11781376fd1d5e99c0f455aae88f017c506): Removed Local-Only Hotspot creation, SSID/password QR payloads, automatic hotspot joining, and the legacy manual network-join dialog.
 
 ## [0.4.0] - 2026-11-22
 
