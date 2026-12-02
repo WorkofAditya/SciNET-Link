@@ -251,7 +251,8 @@ private fun MeshGraphScreen(
             setDesiredBarcodeFormats(ScanOptions.QR_CODE)
             setPrompt("Scan a SciNET pairing code")
             setBeepEnabled(false)
-            setOrientationLocked(false)
+            setOrientationLocked(true)
+            setCaptureActivity(QrScannerActivity::class.java)
         }
     }
     val qrScanner = rememberLauncherForActivityResult(ScanContract()) { result ->
