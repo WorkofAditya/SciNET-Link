@@ -2,6 +2,19 @@
 
 ### Added
 
+- [`e0ea33b`](https://github.com/WorkofAditya/SciNET-Link/commit/e0ea33b27f404dabf3f244426838af507279c65f) — *Add release-only update metadata workflow*: Added a workflow that runs only when a GitHub Release is published and writes the refreshed update metadata to `main`.
+- [`af799be`](https://github.com/WorkofAditya/SciNET-Link/commit/af799be80994317ce039060b27c46210e34195ca) — *Add release metadata publisher*: Reads the version from the release heading, falls back to the tag, and copies the full release notes and the release's APK asset URL into `update.json`.
+- [`7631be4`](https://github.com/WorkofAditya/SciNET-Link/commit/7631be4670370f9e048f4f497291c8461ca1ce51) — *Add initial app update metadata*: Added the metadata file with the current app version as its baseline.
+- [`62c71bd`](https://github.com/WorkofAditya/SciNET-Link/commit/62c71bdf76989afb3003fa5b9ef13d4a15d5b398), [`68b8f17`](https://github.com/WorkofAditya/SciNET-Link/commit/68b8f172ab0a533f51748ca140327fe4415c7f60) — *Add silent update checks and APK downloads; Keep silent update checks non-blocking on invalid metadata*: Added version comparison and background checks against the published metadata.
+- [`d13557a`](https://github.com/WorkofAditya/SciNET-Link/commit/d13557ae399e08a8c90934f8c35cbbf494ed80f7) — *Handle completed app update downloads*: Opens Android's installer when SciNET Link is in the foreground or posts an install notification when it is not.
+- [`0c2d4dc`](https://github.com/WorkofAditya/SciNET-Link/commit/0c2d4dca50006f1fb989bf4aa1cb35a6ce8ebf90) — *Add release notes update dialog*: Added a scrollable update popup with Update now and Later actions.
+- [`0051b4b`](https://github.com/WorkofAditya/SciNET-Link/commit/0051b4b6cb19ab6120d808bd8a673ebbead1e8ca) — *Test app update version comparison*: Added tests for newer, equal, lower and prerelease version ordering.
+
+### Changed
+
+- [`5351542`](https://github.com/WorkofAditya/SciNET-Link/commit/53515427f8a8ea26e605154aca5dd40756d395dc) — *Check for app updates on startup*: Checks for updates silently on each app launch and shows the release notes only when a newer version is available.
+- [`3be672f`](https://github.com/WorkofAditya/SciNET-Link/commit/3be672fda11cb8fc93d0ac4da1b746c4b15d69ce) — *Register app update installer permission and receiver*: Added Android's package-install permission and download-completion receiver for the installer handoff.
+
 - [`433bccd`](https://github.com/WorkofAditya/SciNET-Link/commit/433bccda8fffe0f5849bafe21c84c7e257f5dcc8), [`67ebba1`](https://github.com/WorkofAditya/SciNET-Link/commit/67ebba1a23f48a9b5e46668a828289f95ea6f527): Added SciNET Drop with short-lived LAN QR links, browser downloads, streamed file delivery with HTTP Range support, and the existing transfer-progress UI.
 - [`513827d`](https://github.com/WorkofAditya/SciNET-Link/commit/513827d54b13383bcf4ade1a6c82b97b0f274b17), [`89aafe2`](https://github.com/WorkofAditya/SciNET-Link/commit/89aafe27fd67926e4a55259dcba25ad6824e52e1), [`451e489`](https://github.com/WorkofAditya/SciNET-Link/commit/451e489d48d7787189f9035fdb873b7490182ffd): Simplified the SciNET Drop QR popup to display only the QR code and heading, added a close button that keeps sharing active, and allows reopening it from the transfer row.
 
