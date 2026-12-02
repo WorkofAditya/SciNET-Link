@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -35,7 +34,6 @@ internal object AppUpdateManager {
         "https://raw.githubusercontent.com/WorkofAditya/SciNET-Link/main/update.json"
     private const val PREFERENCES_NAME = "scinet_app_updates"
     private const val KEY_DOWNLOAD_ID = "download_id"
-    private const val KEY_DOWNLOAD_VERSION = "download_version"
     private const val KEY_PENDING_INSTALL_URI = "pending_install_uri"
     private const val KEY_PERMISSION_PROMPTED = "install_permission_prompted"
     private const val NOTIFICATION_CHANNEL_ID = "app_updates"
@@ -121,7 +119,6 @@ internal object AppUpdateManager {
         val downloadId = manager.enqueue(request)
         preferences.edit()
             .putLong(KEY_DOWNLOAD_ID, downloadId)
-            .putString(KEY_DOWNLOAD_VERSION, update.version)
             .apply()
         return UpdateDownloadResult(downloadId, alreadyInProgress = false)
     }
@@ -155,7 +152,6 @@ internal object AppUpdateManager {
                 )
                 preferences.edit()
                     .remove(KEY_DOWNLOAD_ID)
-                    .remove(KEY_DOWNLOAD_VERSION)
                     .apply()
                 if (MainActivity.isAppVisible) {
                     Toast.makeText(
@@ -222,18 +218,6 @@ internal object AppUpdateManager {
                     Toast.LENGTH_LONG
                 ).show()
             }
-    }
-
-    private fun isDownloadActive(context: Context, downloadId: Long): Boolean {
-        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val cursor = manager.query(DownloadManager.Query().setFilterById(downloadId)) ?: return false
-        cursor.use {
-            if (!it.moveToFirst()) return false
-            val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-            return status == DownloadManager.STATUS_PENDING ||
-                status == DownloadManager.STATUS_RUNNING ||
-                status == DownloadManager.STATUS_PAUSED
-        }
     }
 
     private fun showInstallNotification(context: Context) {
