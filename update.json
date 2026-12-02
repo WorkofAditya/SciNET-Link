@@ -1,9 +1,9 @@
 {
-  "version": "0.5.0",
-  "releaseName": "v0.5.0",
-  "tagName": "v0.5.0",
-  "releaseNotes": "## What's Changed\r\n* Merge QR flow updates into SciNET Drop by @WorkofAditya in https://github.com/WorkofAditya/SciNET-Link/pull/5\r\n* Merge SciNET Drop into main by @WorkofAditya in https://github.com/WorkofAditya/SciNET-Link/pull/6\r\n* Add in-app update system by @WorkofAditya in https://github.com/WorkofAditya/SciNET-Link/pull/7\r\n\r\n\r\n**Full Changelog**: https://github.com/WorkofAditya/SciNET-Link/compare/v0.4.0...v0.5.0",
-  "downloadUrl": "https://github.com/WorkofAditya/SciNET-Link/releases/download/v0.5.0/SciNET.Link.apk",
+  "version": "0.7.0",
+  "releaseName": "v0.7.0",
+  "tagName": "v0.7.0",
+  "releaseNotes": "**Full Changelog**: https://github.com/WorkofAditya/SciNET-Link/compare/v0.5.0...v0.7.0",
+  "downloadUrl": "https://github.com/WorkofAditya/SciNET-Link/releases/download/v0.7.0/SciNET.Link.apk",
   "apkName": "SciNET.Link.apk",
-  "publishedAt": "2026-12-02T19:13:39Z"
+  "publishedAt": "2026-12-02T19:22:39Z"
 }
