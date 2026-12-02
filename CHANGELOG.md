@@ -23,8 +23,6 @@
 
 - [`4077e11`](https://github.com/WorkofAditya/SciNET-Link/commit/4077e11781376fd1d5e99c0f455aae88f017c506): Added local-IP detection for an already-enabled Personal Hotspot, without creating a temporary Wi-Fi network.
 
-### Changed
-
 - [`9a5984c`](https://github.com/WorkofAditya/SciNET-Link/commit/9a5984c21d1baf74ef581ab56dd6966cf4301976): Locked the QR scanner to portrait and added a square corner guide for framing. The guide is visual only; QR decoding and scan handling are unchanged.
 - [`5e3267b`](https://github.com/WorkofAditya/SciNET-Link/commit/5e3267bd61dd164e127ebc26f77e9ccc9445c079) — *Remove APK artifact upload from Phase 3 workflow*: Removed the APK artifact upload step. The workflow still builds the debug APK.
 
