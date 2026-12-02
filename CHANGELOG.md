@@ -12,6 +12,7 @@
 
 ### Changed
 
+- [`d2ceccd`](https://github.com/WorkofAditya/SciNET-Link/commit/d2ceccd4272d2e703f7c7ce30bde366548de76f4) — *Bump app version to 0.5.0*: Set `versionName` to `0.5.0` and `versionCode` to `5` for update-system testing.
 - [`5351542`](https://github.com/WorkofAditya/SciNET-Link/commit/53515427f8a8ea26e605154aca5dd40756d395dc) — *Check for app updates on startup*: Checks for updates silently on each app launch and shows the release notes only when a newer version is available.
 - [`3be672f`](https://github.com/WorkofAditya/SciNET-Link/commit/3be672fda11cb8fc93d0ac4da1b746c4b15d69ce) — *Register app update installer permission and receiver*: Added Android's package-install permission and download-completion receiver for the installer handoff.
 
