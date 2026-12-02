@@ -70,10 +70,6 @@ internal fun AppUpdateDialog(
         },
         text = {
             Column {
-                Text(
-                    text = "Version ${update.version}",
-                    style = MaterialTheme.typography.labelLarge
-                )
                 AndroidView(
                     modifier = Modifier
                         .padding(top = 12.dp)
