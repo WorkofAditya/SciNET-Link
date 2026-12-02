@@ -2,6 +2,7 @@
 
 ### Added
 
+- [`086da80`](https://github.com/WorkofAditya/SciNET-Link/commit/086da80e7de80c25e94e5ddd4a466da28308a980) — *Render update release notes as Markdown*: Displayed formatted headings, paragraphs, lists, code, blockquotes and links in the update dialog.
 - [`5f3dcb9`](https://github.com/WorkofAditya/SciNET-Link/commit/5f3dcb9bf16d5fd5ce75f0d2928ecc7507650b70) — *Register a fresh release update workflow*: Replaced the previous workflow file so GitHub registers a fresh workflow while keeping the trigger limited to published releases.
 - [`e0ea33b`](https://github.com/WorkofAditya/SciNET-Link/commit/e0ea33b27f404dabf3f244426838af507279c65f) — *Add release-only update metadata workflow*: Added a workflow that runs only when a GitHub Release is published and writes the refreshed update metadata to `main`.
 - [`af799be`](https://github.com/WorkofAditya/SciNET-Link/commit/af799be80994317ce039060b27c46210e34195ca) — *Add release metadata publisher*: Reads the version from the release heading, falls back to the tag, and copies the full release notes and the release's APK asset URL into `update.json`.
@@ -13,6 +14,8 @@
 
 ### Changed
 
+- [`36f3383`](https://github.com/WorkofAditya/SciNET-Link/commit/36f3383cb3f562efa516143b60b35aa9bdd7c9e8), [`5f34510`](https://github.com/WorkofAditya/SciNET-Link/commit/5f34510b5830a35a0ea59992b269ba9b1a49943f) — *Open update downloads in the default browser*: Handed the direct APK URL to Android's browser handler instead of downloading it inside SciNET Link.
+- [`086da80`](https://github.com/WorkofAditya/SciNET-Link/commit/086da80e7de80c25e94e5ddd4a466da28308a980) — *Clarify the update dialog heading*: Changed the heading to “New update v<version>”.
 - [`d2ceccd`](https://github.com/WorkofAditya/SciNET-Link/commit/d2ceccd4272d2e703f7c7ce30bde366548de76f4) — *Bump app version to 0.5.0*: Set `versionName` to `0.5.0` and `versionCode` to `5` for update-system testing.
 - [`5351542`](https://github.com/WorkofAditya/SciNET-Link/commit/53515427f8a8ea26e605154aca5dd40756d395dc) — *Check for app updates on startup*: Checks for updates silently on each app launch and shows the release notes only when a newer version is available.
 - [`3be672f`](https://github.com/WorkofAditya/SciNET-Link/commit/3be672fda11cb8fc93d0ac4da1b746c4b15d69ce) — *Register app update installer permission and receiver*: Added Android's package-install permission and download-completion receiver for the installer handoff.
@@ -40,6 +43,7 @@
 
 ### Fixed
 
+- [`36368ce`](https://github.com/WorkofAditya/SciNET-Link/commit/36368ce734afd4ba4234d758f0bcfe16ffbb5fc3) — *Fix update release note contrast*: Set release-note text to white with contrasting code blocks, blockquotes and links for the dark update dialog.
 - [`e0376f4`](https://github.com/WorkofAditya/SciNET-Link/commit/e0376f4e34b28f43dd00d70160720818efc92288): The invitation QR dialog now closes automatically as soon as a peer connection succeeds.
 
 - [`4077e11`](https://github.com/WorkofAditya/SciNET-Link/commit/4077e11781376fd1d5e99c0f455aae88f017c506): Prevented QR pairing from attempting a connection when no local route is available, while accepting existing Wi-Fi, Ethernet, and hotspot interfaces.

@@ -86,6 +86,17 @@ internal object AppUpdateManager {
         }
     }.getOrNull()
 
+    fun openDownloadInBrowser(context: Context, update: AppUpdateInfo) {
+        require(isValidDownloadUrl(update.downloadUrl)) {
+            "The release does not contain a valid APK download URL."
+        }
+
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl)).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        context.startActivity(intent)
+    }
+
     fun enqueueDownload(context: Context, update: AppUpdateInfo): UpdateDownloadResult {
         require(isValidDownloadUrl(update.downloadUrl)) {
             "The release does not contain a valid APK download URL."

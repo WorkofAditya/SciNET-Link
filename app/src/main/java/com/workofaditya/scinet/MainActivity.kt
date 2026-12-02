@@ -199,19 +199,13 @@ class MainActivity : ComponentActivity() {
                         onDismiss = { updatePromptDismissed = true },
                         onUpdate = {
                             runCatching {
-                                AppUpdateManager.enqueueDownload(this@MainActivity, availableUpdate)
-                            }.onSuccess { result ->
+                                AppUpdateManager.openDownloadInBrowser(this@MainActivity, availableUpdate)
+                            }.onSuccess {
                                 updatePromptDismissed = true
-                                val message = if (result.alreadyInProgress) {
-                                    "The SciNET Link update is already downloading or ready to install."
-                                } else {
-                                    "Update download started. Android will open the installer when it finishes."
-                                }
-                                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                             }.onFailure { error ->
                                 Toast.makeText(
                                     this@MainActivity,
-                                    error.message ?: "Could not start the update download.",
+                                    error.message ?: "Could not open the APK download in your browser.",
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
