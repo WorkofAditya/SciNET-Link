@@ -5,6 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import android.widget.Toast
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -39,6 +42,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,7 +50,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -200,6 +208,8 @@ private fun MeshGraphScreen(
     var messageTarget by remember { mutableStateOf<PeerTarget?>(null) }
     var messageDraft by remember { mutableStateOf("") }
     var pendingFileBroadcast by remember { mutableStateOf(false) }
+    var dropSession by remember { mutableStateOf<SciNETDropSession?>(null) }
+    var dropQrVisible by remember { mutableStateOf(false) }
     var apkShareSession by remember { mutableStateOf<ApkShareSession?>(null) }
     var selectedPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var activeConversation by remember { mutableStateOf<PeerConnectionInfo?>(null) }
@@ -209,6 +219,10 @@ private fun MeshGraphScreen(
     var notificationVisible by remember { mutableStateOf(false) }
     var knownIncomingMessageIds by remember { mutableStateOf(emptySet<String>()) }
     var notificationHistoryInitialized by remember { mutableStateOf(false) }
+    var pairingQrVisible by remember { mutableStateOf(false) }
+    var pendingWifiScan by remember { mutableStateOf(false) }
+    var pendingShowQr by remember { mutableStateOf(false) }
+    val pairingState by PairingStatus.state.collectAsState()
     val coroutineScope = rememberCoroutineScope()
 
     var pendingAudioAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -232,6 +246,103 @@ private fun MeshGraphScreen(
         }
     }
 
+    val qrScanOptions = remember {
+        ScanOptions().apply {
+            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            setPrompt("Scan a SciNET pairing code")
+            setBeepEnabled(false)
+            setOrientationLocked(true)
+            setCaptureActivity(QrScannerActivity::class.java)
+        }
+    }
+    val qrScanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents
+        if (!contents.isNullOrBlank()) {
+            if (PairingCodeCodec.decode(contents) == null) {
+                Toast.makeText(context, "This is not a valid SciNET pairing QR", Toast.LENGTH_SHORT).show()
+            } else {
+                requestPairingAction(context, ACTION_PAIRING_SCAN_QR, contents)
+            }
+        }
+    }
+
+    val cameraPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) qrScanner.launch(qrScanOptions)
+        else Toast.makeText(context, "Camera permission is required to scan a QR code", Toast.LENGTH_LONG).show()
+    }
+
+    val wifiSettings = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (pendingWifiScan) {
+            pendingWifiScan = false
+            if (QrNetworkAvailability.hasLocalConnection(context)) {
+                if (context.checkSelfPermission(android.Manifest.permission.CAMERA) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) qrScanner.launch(qrScanOptions)
+                else cameraPermission.launch(android.Manifest.permission.CAMERA)
+            } else {
+                Toast.makeText(context, "Connect to Wi-Fi before scanning.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val hotspotSettings = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (pendingShowQr) {
+            pendingShowQr = false
+            if (QrNetworkAvailability.hasLocalConnection(context)) {
+                pairingQrVisible = true
+                requestPairingAction(context, ACTION_PAIRING_SHOW_QR)
+            } else {
+                Toast.makeText(context, "Turn on Personal Hotspot to show a QR code.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    LaunchedEffect(pairingState.phase) {
+        if (pairingState.phase == PairingPhase.CONNECTED) {
+            pairingQrVisible = false
+        }
+    }
+
+    fun launchQrScanner() {
+        if (context.checkSelfPermission(android.Manifest.permission.CAMERA) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            qrScanner.launch(qrScanOptions)
+        } else {
+            cameraPermission.launch(android.Manifest.permission.CAMERA)
+        }
+    }
+
+    fun showPairingQr() {
+        if (QrNetworkAvailability.hasLocalConnection(context)) {
+            pairingQrVisible = true
+            requestPairingAction(context, ACTION_PAIRING_SHOW_QR)
+            return
+        }
+
+        pendingShowQr = true
+        Toast.makeText(
+            context,
+            "Turn on Personal Hotspot to show a QR code.",
+            Toast.LENGTH_LONG
+        ).show()
+        runCatching {
+            hotspotSettings.launch(Intent("android.settings.TETHER_SETTINGS"))
+        }.onFailure {
+            runCatching {
+                hotspotSettings.launch(Intent(Settings.ACTION_SETTINGS))
+            }.onFailure {
+                pendingShowQr = false
+            }
+        }
+    }
+
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uris.forEach { uri ->
             runCatching {
@@ -240,10 +351,33 @@ private fun MeshGraphScreen(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            if (pendingFileBroadcast) {
-                FileTransferManager.beginOutgoingToAll(context, uri)
-            } else {
-                pendingFilePeer?.let { target ->
+        }
+
+        if (pendingFileBroadcast && uris.isNotEmpty()) {
+            coroutineScope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) { SciNETDropManager.start(context, uris) }
+                }.onSuccess { session ->
+                    dropSession = session
+                    dropQrVisible = session != null
+                    if (session == null) {
+                        Toast.makeText(
+                            context,
+                            "Could not prepare SciNET Drop. Check the local network and file access.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }.onFailure {
+                    Toast.makeText(
+                        context,
+                        "Could not start SciNET Drop: ${it.message ?: "unknown error"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        } else if (!pendingFileBroadcast) {
+            pendingFilePeer?.let { target ->
+                uris.forEach { uri ->
                     FileTransferManager.beginOutgoing(
                         context = context,
                         peerId = target.id,
@@ -255,6 +389,7 @@ private fun MeshGraphScreen(
                 }
             }
         }
+
         pendingFilePeer = null
         pendingFileBroadcast = false
     }
@@ -297,6 +432,7 @@ private fun MeshGraphScreen(
         while (true) {
             topology = PeerNetworkState.topology()
             transfers = FileTransferManager.items()
+            dropSession = SciNETDropManager.currentSession()
             delay(300)
         }
     }
@@ -414,7 +550,7 @@ private fun MeshGraphScreen(
             nodes = nodes,
             links = links,
             selfId = selfId,
-            activeTransfers = if (isRadioMode) emptyList() else transfers.filter { it.status == "transferring" },
+            activeTransfers = if (isRadioMode) emptyList() else transfers.filter { it.status == "transferring" && !it.isDrop },
             meshTransferActivities = if (isRadioMode) emptyList() else meshTransferActivities,
             messagePulses = messagePulses,
             radioLinks = radioLinks,
@@ -470,6 +606,50 @@ private fun MeshGraphScreen(
             style = MaterialTheme.typography.labelLarge
         )
 
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = { showPairingQr() },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Filled.QrCode, contentDescription = null)
+                    Text("Show QR", modifier = Modifier.padding(start = 8.dp))
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (QrNetworkAvailability.hasLocalConnection(context)) {
+                            launchQrScanner()
+                        } else {
+                            pendingWifiScan = true
+                            Toast.makeText(
+                                context,
+                                "Connect to Wi-Fi before scanning.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            wifiSettings.launch(Intent(Settings.ACTION_WIFI_SETTINGS))
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                    Text("Scan QR", modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+
         if (radioState.broadcasting || radioState.activePeerId != null ||
             radioState.waitingPeerId != null || radioState.receivingBroadcastFrom != null
         ) {
@@ -481,7 +661,9 @@ private fun MeshGraphScreen(
                     ?: PeerNetworkState.knownPeers[id]?.optString("name")
             }
             Surface(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 18.dp),
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 104.dp),
                 color = PanelColor,
                 shape = RoundedCornerShape(18.dp)
             ) {
@@ -526,19 +708,27 @@ private fun MeshGraphScreen(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
-                    .padding(bottom = if (activeConversation != null) 88.dp else 12.dp),
+                    .padding(bottom = if (activeConversation != null) 176.dp else 96.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 visibleTransfers.forEach { item ->
                     TransferRow(
                         item = item,
+                        onClick = { if (item.isDrop && dropSession != null) dropQrVisible = true },
                         onPauseResume = {
                             FileTransferManager.control(
                                 context, item.id,
                                 if (item.status == "paused") "resume" else "pause"
                             )
                         },
-                        onCancel = { FileTransferManager.dismissTransfer(context, item.id) },
+                        onCancel = {
+                            if (item.isDrop) {
+                                SciNETDropManager.endForTransfer(item.id)
+                                dropSession = null
+                            } else {
+                                FileTransferManager.dismissTransfer(context, item.id)
+                            }
+                        },
                         onOpen = {
                             item.openUri?.let { openTransferredFile(context, it, item.mimeType) }
                         }
@@ -551,7 +741,7 @@ private fun MeshGraphScreen(
             visible = notificationVisible && currentNotification != null,
             modifier = Modifier.align(Alignment.BottomCenter)
                 .padding(horizontal = 12.dp)
-                .padding(bottom = if (visibleTransfers.isNotEmpty()) 174.dp else 28.dp),
+                .padding(bottom = if (visibleTransfers.isNotEmpty()) 252.dp else 116.dp),
             enter = fadeIn(animationSpec = tween(160)) +
                 slideInVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) { -it / 3 } +
                 scaleIn(animationSpec = tween(220, easing = FastOutSlowInEasing), initialScale = 0.97f),
@@ -574,6 +764,58 @@ private fun MeshGraphScreen(
         }
     }
 
+
+    if (pairingQrVisible) {
+        val payload = pairingState.qrPayload
+        val qrBitmap = remember(payload) {
+            payload?.let { PairingCodeCodec.createQrBitmap(it) }
+        }
+        AlertDialog(
+            onDismissRequest = { pairingQrVisible = false },
+            title = { Text("Connect another device") },
+            text = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (qrBitmap != null) {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "SciNET device pairing QR code",
+                            modifier = Modifier.size(232.dp)
+                        )
+                    } else {
+                        Text(
+                            if (pairingState.phase == PairingPhase.ERROR) {
+                                pairingState.message
+                            } else {
+                                "Preparing QR code…"
+                            },
+                            color = if (pairingState.phase == PairingPhase.ERROR) {
+                                Color(0xFFE28B83)
+                            } else {
+                                LabelColor
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if (qrBitmap != null && pairingState.phase == PairingPhase.ERROR) {
+                        Text(
+                            pairingState.message,
+                            color = Color(0xFFE28B83),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pairingQrVisible = false }) { Text("Close") }
+            },
+            containerColor = Color(0xFF121923),
+            titleContentColor = LocalNodeColor,
+            textContentColor = LabelColor
+        )
+    }
 
     if (apkShareSession != null) {
         val session = apkShareSession!!
@@ -617,6 +859,36 @@ private fun MeshGraphScreen(
             dismissButton = {
                 TextButton(onClick = { apkShareSession = null }) { Text("Close") }
             },
+            containerColor = Color(0xFF121923),
+            titleContentColor = LocalNodeColor,
+            textContentColor = LabelColor
+        )
+    }
+
+    if (dropSession != null && dropQrVisible) {
+        val session = dropSession!!
+        val qrBitmap = remember(session.token) {
+            PairingCodeCodec.createQrBitmap(session.url, 560)
+        }
+        AlertDialog(
+            onDismissRequest = { dropQrVisible = false },
+            title = {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("SciNET Drop", modifier = Modifier.weight(1f))
+                    IconButton(onClick = { dropQrVisible = false }) {
+                        Icon(Icons.Default.Close, contentDescription = "Close QR popup")
+                    }
+                }
+            },
+            text = {
+                Image(
+                    bitmap = qrBitmap.asImageBitmap(),
+                    contentDescription = "SciNET Drop QR code",
+                    modifier = Modifier.size(240.dp)
+                )
+            },
+            confirmButton = {},
+            dismissButton = {},
             containerColor = Color(0xFF121923),
             titleContentColor = LocalNodeColor,
             textContentColor = LabelColor
@@ -787,6 +1059,7 @@ private fun MeshGraphScreen(
 @Composable
 private fun TransferRow(
     item: TransferUiItem,
+    onClick: () -> Unit,
     onPauseResume: () -> Unit,
     onCancel: () -> Unit,
     onOpen: () -> Unit
@@ -808,8 +1081,8 @@ private fun TransferRow(
 
     Card(
         modifier = Modifier.fillMaxWidth().clickable(
-            enabled = item.status == "completed" && item.openUri != null,
-            onClick = onOpen
+            enabled = item.isDrop || (item.status == "completed" && item.openUri != null),
+            onClick = if (item.isDrop) onClick else onOpen
         ),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = PanelColor)
@@ -841,7 +1114,7 @@ private fun TransferRow(
                     )
                 }
             }
-            if (!terminal && item.status != "offering" && item.status != "verifying") {
+            if (!terminal && item.status != "offering" && item.status != "verifying" && !item.isDrop) {
                 IconButton(onClick = onPauseResume, modifier = Modifier.size(34.dp)) {
                     Icon(
                         imageVector = if (item.status == "paused") Icons.Default.PlayArrow else Icons.Default.Pause,

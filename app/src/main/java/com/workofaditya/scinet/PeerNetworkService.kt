@@ -95,6 +95,13 @@ internal object PeerNetworkState {
     val reportedLinks = ConcurrentHashMap<String, JSONObject>()
     private val messageSenders = ConcurrentHashMap<String, (String) -> Boolean>()
     private val binarySenders = ConcurrentHashMap<String, (ByteArray) -> Boolean>()
+    private val peerNetworks = ConcurrentHashMap<String, Network>()
+
+    fun setPeerNetwork(peerId: String, network: Network?) {
+        if (network == null) peerNetworks.remove(peerId) else peerNetworks[peerId] = network
+    }
+
+    fun networkForPeer(peerId: String): Network? = peerNetworks[peerId]
     private val seenMeshActivityEvents = ConcurrentHashMap<String, Long>()
     private val seenRadioLinkEvents = ConcurrentHashMap<String, Long>()
     private val reportedRadioLinks = ConcurrentHashMap<String, JSONObject>()
@@ -260,6 +267,7 @@ internal object PeerNetworkState {
         peers.clear()
         messageSenders.clear()
         binarySenders.clear()
+        peerNetworks.clear()
         val now = System.currentTimeMillis()
         knownPeers.values.forEach { peer ->
             peer.put("connected", false)
@@ -416,7 +424,10 @@ class PeerNetworkService : Service() {
         val host: String,
         val port: Int,
         val serviceName: String?,
-        val resolvedAt: Long
+        val resolvedAt: Long,
+        val transport: String = "lan",
+        val pairingSession: String? = null,
+        val network: Network? = null
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -456,6 +467,8 @@ class PeerNetworkService : Service() {
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build()
+    private var qrPairingController: QrPairingController? = null
+    private val activePairingSessions = ConcurrentHashMap<String, Long>()
 
     override fun onCreate() {
         super.onCreate()
@@ -501,7 +514,105 @@ class PeerNetworkService : Service() {
         startDiscoveryRefreshWatchdog()
         startPeerReconciliation()
         startConnectionFeedbackMonitor()
+
+        when (intent?.action) {
+            ACTION_PAIRING_SHOW_QR -> qrPairingController().showQr(deviceId)
+            ACTION_PAIRING_SCAN_QR -> qrPairingController().handleScannedCode(
+                intent.getStringExtra(EXTRA_PAIRING_CODE).orEmpty()
+            )
+        }
         return START_STICKY
+    }
+
+    private fun qrPairingController(): QrPairingController {
+        qrPairingController?.let { return it }
+        return QrPairingController(
+            applicationContext,
+            onInviteCreated = { sessionId ->
+                val now = System.currentTimeMillis()
+                activePairingSessions.entries.removeIf { it.value <= now }
+                activePairingSessions[sessionId] = now + 10 * 60 * 1000L
+            },
+            onConnect = ::connectToQrPeer
+        ).also { qrPairingController = it }
+    }
+
+    private fun connectToQrPeer(
+        code: PairingCode,
+        hostAddress: String,
+        network: Network?,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        scope.launch {
+            val probeClient = network?.let {
+                httpClient.newBuilder().socketFactory(it.socketFactory).build()
+            } ?: httpClient
+            val info = runCatching {
+                val request = Request.Builder()
+                    .url("http://$hostAddress:${code.port}/api/peer/info")
+                    .get()
+                    .build()
+                probeClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) null
+                    else response.body?.string()?.let(::JSONObject)
+                }
+            }.getOrNull()
+
+            val peerId = info?.optString("deviceId").orEmpty()
+            val peerName = info?.optString("deviceName")?.ifBlank { "SciNET device" }
+                ?: "SciNET device"
+            val peerPort = info?.optInt("port", code.port) ?: -1
+            if (info == null || peerId != code.deviceId || peerId == deviceId ||
+                info.optInt("protocolVersion", -1) != PEER_PROTOCOL_VERSION ||
+                peerPort !in 1..65535
+            ) {
+                onResult(false, "No matching SciNET device answered at $hostAddress.")
+                return@launch
+            }
+
+            if (PeerNetworkState.peers[peerId]?.optBoolean("connected") == true) {
+                onResult(true, peerName)
+                return@launch
+            }
+
+            val endpoint = PeerEndpoint(
+                id = peerId,
+                name = peerName.take(80),
+                platform = info.optString("platform", "android").ifBlank { "android" }.take(24),
+                host = hostAddress,
+                port = peerPort,
+                serviceName = null,
+                resolvedAt = System.currentTimeMillis(),
+                transport = "qr",
+                pairingSession = code.sessionId,
+                network = network
+            )
+            endpoints[peerId] = endpoint
+
+            // Pairing is an explicit request. Replace only a pending dial; the
+            // connected-LAN check above deliberately protects an active session.
+            connectionJobs.remove(peerId)?.cancel()
+            sockets.remove(peerId)?.cancel()
+            sessionRegistry.invalidate(peerId)
+            startPeerConnection(endpoint)
+
+            val connected = withTimeoutOrNull(15.seconds) {
+                while (PeerNetworkState.peers[peerId]?.optBoolean("connected") != true) {
+                    delay(120L)
+                }
+                true
+            } == true
+
+            if (connected) {
+                onResult(true, peerName)
+            } else {
+                if (endpoints[peerId] === endpoint) endpoints.remove(peerId, endpoint)
+                connectionJobs.remove(peerId)?.cancel()
+                sockets.remove(peerId)?.cancel()
+                sessionRegistry.invalidate(peerId)
+                onResult(false, "SciNET was found, but the peer connection did not finish.")
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -631,6 +742,59 @@ class PeerNetworkService : Service() {
                     get("/api/peer/topology") {
                         call.respondText(PeerNetworkState.topology().toString(), ContentType.Application.Json)
                     }
+                    get("/drop/{token}") {
+                        val token = call.parameters["token"].orEmpty()
+                        val session = SciNETDropManager.resolve(token, call.request.local.remoteHost)
+                        if (session == null) {
+                            call.respondText("This SciNET Drop link is invalid or has expired.", ContentType.Text.Plain, HttpStatusCode.NotFound)
+                        } else {
+                            call.response.header(HttpHeaders.CacheControl, "no-store")
+                            if (session.files.size == 1) {
+                                call.respondRedirect("/drop/$token/0")
+                            } else {
+                                call.respondText(SciNETDropManager.downloadPage(session), ContentType.Text.Html)
+                            }
+                        }
+                    }
+                    get("/drop/{token}/{index}") {
+                        val token = call.parameters["token"].orEmpty()
+                        val index = call.parameters["index"]?.toIntOrNull()
+                        val session = SciNETDropManager.resolve(token, call.request.local.remoteHost)
+                        val file = index?.let { session?.files?.getOrNull(it) }
+                        if (session == null || file == null) {
+                            call.respondText("This SciNET Drop link is invalid or has expired.", ContentType.Text.Plain, HttpStatusCode.NotFound)
+                            return@get
+                        }
+
+                        call.response.header(HttpHeaders.CacheControl, "no-store")
+                        val range = SciNETDropManager.parseRange(
+                            call.request.headers[HttpHeaders.Range],
+                            file.size
+                        )
+                        if (range == null) {
+                            call.response.header(HttpHeaders.ContentRange, "bytes */${file.size}")
+                            call.respondText("", ContentType.Text.Plain, HttpStatusCode.RequestedRangeNotSatisfiable)
+                            return@get
+                        }
+
+                        call.response.header(HttpHeaders.AcceptRanges, "bytes")
+                        call.response.header(HttpHeaders.ContentDisposition, SciNETDropManager.contentDisposition(file.fileName))
+                        call.response.header(HttpHeaders.ContentLength, range.length.toString())
+                        if (range.partial) {
+                            call.response.header(
+                                HttpHeaders.ContentRange,
+                                "bytes ${range.start}-${range.end}/${file.size}"
+                            )
+                        }
+                        val contentType = runCatching { ContentType.parse(file.mimeType) }
+                            .getOrDefault(ContentType.Application.OctetStream)
+                        call.respondOutputStream(
+                            contentType = contentType,
+                            status = if (range.partial) HttpStatusCode.PartialContent else HttpStatusCode.OK
+                        ) {
+                            SciNETDropManager.writeRange(token, file.index, range, this)
+                        }
+                    }
                     get("/api/transfers/{transferId}/chunk") {
                         val remoteHost = call.request.local.remoteHost
                         val senderId = call.request.headers["X-SciNET-From"].orEmpty()
@@ -685,11 +849,19 @@ class PeerNetworkService : Service() {
                         val remoteName = hello?.optString("deviceName").orEmpty()
                         val remotePlatform = hello?.optString("platform").orEmpty()
                         val version = hello?.optInt("protocolVersion", -1) ?: -1
+                        val remoteTransport = hello?.optString("transport", "lan").orEmpty()
+                        val pairingSession = hello?.optString("pairingSession").orEmpty()
+                        val now = System.currentTimeMillis()
+                        activePairingSessions.entries.removeIf { it.value <= now }
+                        val qrPairingAccepted = remoteTransport == "qr" &&
+                            pairingSession.isNotBlank() &&
+                            activePairingSessions[pairingSession]?.let { it > now } == true
 
                         if (hello?.optString("type") != "hello" ||
                             remoteId.isBlank() || remoteId.length > 64 ||
                             remoteId == deviceId ||
-                            version != PEER_PROTOCOL_VERSION
+                            version != PEER_PROTOCOL_VERSION ||
+                            (remoteTransport == "qr" && !qrPairingAccepted)
                         ) {
                             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Invalid SciNET peer hello"))
                             return@webSocket
@@ -701,7 +873,7 @@ class PeerNetworkService : Service() {
                             return@webSocket
                         }
 
-                        if (PeerSessionRegistry.shouldInitiate(deviceId, remoteId)) {
+                        if (!qrPairingAccepted && PeerSessionRegistry.shouldInitiate(deviceId, remoteId)) {
                             // The remote ID is higher. This side owns the dial, so
                             // reject the reverse socket and use its address as a
                             // fallback endpoint if NSD has not resolved it yet.
@@ -771,6 +943,7 @@ class PeerNetworkService : Service() {
                                 .put("platform", remotePlatform.ifBlank { "unknown" }.take(24))
                                 .put("host", remoteAddress)
                                 .put("port", advertisedPort)
+                                .put("transport", remoteTransport)
                                 .put("connected", true)
                                 .put("lastSeen", System.currentTimeMillis())
                                 .put("latencyMs", -1L)
@@ -788,6 +961,14 @@ class PeerNetworkService : Service() {
                             inboundSessionClosers[remoteId] = closeCurrentSession
 
                             PeerNetworkState.peers[remoteId] = record
+                            if (qrPairingAccepted) {
+                                val pairingState = PairingStatus.state.value
+                                PairingStatus.update(
+                                    pairingState.copy(
+                                        message = "Connected to $remoteName. This QR can still add another device."
+                                    )
+                                )
+                            }
                             PeerNetworkState.knownPeers[remoteId] =
                                 JSONObject(record.toString()).put("updatedAt", System.currentTimeMillis())
                             PeerNetworkState.mergeTopology(hello.optJSONObject("topology"))
@@ -1383,20 +1564,30 @@ class PeerNetworkService : Service() {
 
     @Synchronized
     private fun startPeerConnection(peer: PeerEndpoint) {
-        // Only the lower device ID dials. Discovery order cannot create a
-        // second connection in the opposite direction.
-        if (!PeerSessionRegistry.shouldInitiate(deviceId, peer.id)) return
+        // LAN discovery has one deterministic dialer. An explicit QR scan is
+        // the exception: the person scanning is the one who starts that socket.
+        if (peer.transport == "lan" && !PeerSessionRegistry.shouldInitiate(deviceId, peer.id)) return
         if (PeerNetworkState.peers[peer.id]?.optBoolean("connected") == true) return
         if (connectionJobs[peer.id]?.isActive == true) return
-        val session = sessionRegistry.claim(peer.id, PeerSessionRegistry.Direction.OUTBOUND) ?: return
+        val session = if (peer.transport == "qr") {
+            sessionRegistry.takeOver(peer.id, PeerSessionRegistry.Direction.OUTBOUND)
+        } else {
+            sessionRegistry.claim(peer.id, PeerSessionRegistry.Direction.OUTBOUND)
+        } ?: return
 
         lateinit var connectionJob: kotlinx.coroutines.Job
         connectionJob = scope.launch(start = CoroutineStart.LAZY) {
             try {
+                var firstDial = true
                 while (isActive) {
-                // Always use the latest resolved address. A DHCP/network change can
-                // replace the endpoint while a previous connection attempt is ending.
-                val currentPeer = endpoints[peer.id] ?: break
+                // The first QR dial must keep its invitation token and requested
+                // network even if mDNS resolves the same device at the same time.
+                val currentPeer = if (firstDial && peer.transport == "qr") {
+                    peer
+                } else {
+                    endpoints[peer.id] ?: break
+                }
+                firstDial = false
                 val opened = CompletableDeferred<Boolean>()
                 val closed = CompletableDeferred<Unit>()
                 val audioQueue = Channel<ByteArray>(Channel.UNLIMITED)
@@ -1415,6 +1606,7 @@ class PeerNetworkService : Service() {
                     val record = connectionRecord
                     val removed = record?.let { PeerNetworkState.peers.remove(peer.id, it) } ?: false
                     if (removed) {
+                        PeerNetworkState.setPeerNetwork(peer.id, null)
                         RadioManager.onPeerDisconnected(peer.id)
                         PeerNetworkState.knownPeers[peer.id]
                             ?.put("connected", false)
@@ -1427,7 +1619,10 @@ class PeerNetworkService : Service() {
                     .header("User-Agent", "SciNET Android Mesh/1")
                     .build()
 
-                val socket = httpClient.newWebSocket(request, object : WebSocketListener() {
+                val transportClient = currentPeer.network?.let { network ->
+                    httpClient.newBuilder().socketFactory(network.socketFactory).build()
+                } ?: httpClient
+                val socket = transportClient.newWebSocket(request, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
                         if (!sessionRegistry.isCurrent(session)) {
                             opened.complete(false)
@@ -1442,6 +1637,8 @@ class PeerNetworkService : Service() {
                                 .put("deviceName", deviceName)
                                 .put("platform", "android")
                                 .put("port", PEER_PORT)
+                                .put("transport", currentPeer.transport)
+                                .put("pairingSession", currentPeer.pairingSession)
                                 .put("capabilities", org.json.JSONArray(listOf("mesh-v2", "topology-v1", "file-transfer-v1", "text-v1", RADIO_CAPABILITY_LEGACY, RADIO_CAPABILITY_HIGH_QUALITY)))
                                 .put("topology", PeerNetworkState.topology())
                                 .toString()
@@ -1511,6 +1708,7 @@ class PeerNetworkService : Service() {
                                     return
                                 }
                                 PeerNetworkState.peers[peer.id] = record
+                                PeerNetworkState.setPeerNetwork(peer.id, currentPeer.network)
                                 PeerNetworkState.knownPeers[peer.id] =
                                     JSONObject(record.toString()).put("updatedAt", System.currentTimeMillis())
                                 PeerNetworkState.mergeTopology(message.optJSONObject("topology"))
@@ -1703,6 +1901,9 @@ class PeerNetworkService : Service() {
         knownServiceInfos.clear()
         serviceGenerations.clear()
         resolvingService.set(false)
+        qrPairingController?.stop()
+        qrPairingController = null
+        activePairingSessions.clear()
         RadioManager.onNetworkServiceDestroyed()
         sessionRegistry.invalidateAll()
         PeerNetworkState.clearLiveConnections()
