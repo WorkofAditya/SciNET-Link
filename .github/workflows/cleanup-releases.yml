@@ -1,11 +1,11 @@
-
-name: Cleanup Releases and Tags
+name: Cleanup Releases, Tags and Actions Artifacts
 
 on:
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   cleanup:
@@ -52,6 +52,18 @@ jobs:
                   gh api --method DELETE "repos/$REPO/git/refs/tags/$tag"
                   ;;
               esac
+            done
+
+          echo "Cleaning up GitHub Actions artifacts..."
+
+          gh api --paginate "repos/$REPO/actions/artifacts" |
+            jq -c '.artifacts[]' |
+            while read -r artifact; do
+              id=$(echo "$artifact" | jq -r '.id')
+              name=$(echo "$artifact" | jq -r '.name')
+
+              echo "Deleting artifact: $name (ID: $id)"
+              gh api --method DELETE "repos/$REPO/actions/artifacts/$id"
             done
 
           echo "Cleanup completed."
