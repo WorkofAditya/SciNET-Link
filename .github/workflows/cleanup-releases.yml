@@ -1,0 +1,57 @@
+
+name: Cleanup Releases and Tags
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Delete all releases except 0.4.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          echo "Cleaning up releases..."
+
+          gh api --paginate "repos/$REPO/releases" |
+            jq -c '.[]' |
+            while read -r release; do
+              tag=$(echo "$release" | jq -r '.tag_name')
+              id=$(echo "$release" | jq -r '.id')
+
+              case "$tag" in
+                0.4.0|v0.4.0|V0.4.0)
+                  echo "Keeping release: $tag"
+                  ;;
+                *)
+                  echo "Deleting release: $tag"
+                  gh api --method DELETE "repos/$REPO/releases/$id"
+                  ;;
+              esac
+            done
+
+          echo "Cleaning up Git tags..."
+
+          gh api --paginate "repos/$REPO/git/matching-refs/tags/" |
+            jq -r '.[].ref' |
+            while read -r ref; do
+              tag="${ref#refs/tags/}"
+
+              case "$tag" in
+                0.4.0|v0.4.0|V0.4.0)
+                  echo "Keeping tag: $tag"
+                  ;;
+                *)
+                  echo "Deleting tag: $tag"
+                  gh api --method DELETE "repos/$REPO/git/refs/tags/$tag"
+                  ;;
+              esac
+            done
+
+          echo "Cleanup completed."
