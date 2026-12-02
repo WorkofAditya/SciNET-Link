@@ -1,0 +1,46 @@
+name: Publish release update metadata
+
+on:
+  release:
+    types:
+      - published
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-release-update-metadata
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish update.json
+    if: github.event_name == 'release' && github.event.action == 'published'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Generate update metadata from the release
+        env:
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+        run: python3 .github/scripts/publish-update-metadata.py
+
+      - name: Commit and publish update metadata
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add update.json
+
+          if git diff --cached --quiet; then
+            echo "update.json already contains this release."
+            exit 0
+          fi
+
+          git commit -m "Publish update metadata for ${RELEASE_TAG}"
+          git push origin HEAD:main
