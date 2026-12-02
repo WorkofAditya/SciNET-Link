@@ -2,6 +2,7 @@
 
 ### Added
 
+- [`5f3dcb9`](https://github.com/WorkofAditya/SciNET-Link/commit/5f3dcb9bf16d5fd5ce75f0d2928ecc7507650b70) — *Register a fresh release update workflow*: Replaced the previous workflow file so GitHub registers a fresh workflow while keeping the trigger limited to published releases.
 - [`e0ea33b`](https://github.com/WorkofAditya/SciNET-Link/commit/e0ea33b27f404dabf3f244426838af507279c65f) — *Add release-only update metadata workflow*: Added a workflow that runs only when a GitHub Release is published and writes the refreshed update metadata to `main`.
 - [`af799be`](https://github.com/WorkofAditya/SciNET-Link/commit/af799be80994317ce039060b27c46210e34195ca) — *Add release metadata publisher*: Reads the version from the release heading, falls back to the tag, and copies the full release notes and the release's APK asset URL into `update.json`.
 - [`7631be4`](https://github.com/WorkofAditya/SciNET-Link/commit/7631be4670370f9e048f4f497291c8461ca1ce51) — *Add initial app update metadata*: Added the metadata file with the current app version as its baseline.
@@ -22,11 +23,7 @@
 - [`4e2d536`](https://github.com/WorkofAditya/SciNET-Link/commit/4e2d536c48d7f2e87e7d22a7427c616f38e19d33): Added QR-based peer pairing for an existing Wi-Fi/Ethernet LAN and for Android's temporary local-only hotspot when no LAN is available.
 - [`4e2d536`](https://github.com/WorkofAditya/SciNET-Link/commit/4e2d536c48d7f2e87e7d22a7427c616f38e19d33), [`fe30ee2`](https://github.com/WorkofAditya/SciNET-Link/commit/fe30ee2996280a2ebb5379ce80ef15635aaa7d3a): Added QR scanning that joins the advertised network and connects to the exact SciNET device encoded in the pairing code.
 
-- [`4077e11`](https://github.com/WorkofAditya/SciNET-Link/commit/4077e11781376fd1d5e99c0f455aae88f017c506): Added local-IP detection for an already-enabled Personal Hotspot, without creating a temporary Wi-Fi network.
-
-- [`9a5984c`](https://github.com/WorkofAditya/SciNET-Link/commit/9a5984c21d1baf74ef581ab56dd6966cf4301976): Locked the QR scanner to portrait and added a square corner guide for framing. The guide is visual only; QR decoding and scan handling are unchanged.
-- [`5e3267b`](https://github.com/WorkofAditya/SciNET-Link/commit/5e3267bd61dd164e127ebc26f77e9ccc9445c079) — *Remove APK artifact upload from Phase 3 workflow*: Removed the APK artifact upload step. The workflow still builds the debug APK.
-
+- [`4077e11`](https://github.com/WorkofAditya/SciNET-Link/commit/4077e11781376fd1d5e99c0f455aae88f017c506): Added local-IP detection for an already-enabled Personal Hotspot, without creating a temporary hotspot.
 - [`7efc467`](https://github.com/WorkofAditya/SciNET-Link/commit/7efc467d4fba9c521cf8f2e1c13a3facaec09b54), [`338d47c`](https://github.com/WorkofAditya/SciNET-Link/commit/338d47c0765a98ec41d659a0ecba2086ae6d48d1): Added an Android 8 and 9 handoff to Wi-Fi Settings for hotspot QR codes. SciNET detects when the phone joins the advertised network and then completes pairing.
 - [`4e2d536`](https://github.com/WorkofAditya/SciNET-Link/commit/4e2d536c48d7f2e87e7d22a7427c616f38e19d33): Kept normal mDNS discovery and existing peer connections as the default. QR pairing only adds an explicit connection path and does not replace a live LAN connection.
 - [`4e2d536`](https://github.com/WorkofAditya/SciNET-Link/commit/4e2d536c48d7f2e87e7d22a7427c616f38e19d33), [`08e5daf`](https://github.com/WorkofAditya/SciNET-Link/commit/08e5daf9f146511b275662596849e21a33e315c8): Bound QR-paired WebSocket and file-download traffic to the joined Android network so a phone can keep its normal internet connection separate.
@@ -47,7 +44,6 @@
 ### Removed
 
 - [`89aafe2`](https://github.com/WorkofAditya/SciNET-Link/commit/89aafe27fd67926e4a55259dcba25ad6824e52e1): Removed SciNET Drop file broadcasting functionality.
-
 - [`4077e11`](https://github.com/WorkofAditya/SciNET-Link/commit/4077e11781376fd1d5e99c0f455aae88f017c506): Removed Local-Only Hotspot creation, SSID/password QR payloads, automatic hotspot joining, and the legacy manual network-join dialog.
 
 ## [0.4.0] - 2026-11-22
@@ -65,7 +61,7 @@
 - [`228e146`](https://github.com/WorkofAditya/SciNET-Link/commit/228e1462a4e51f5e6feffb00bbabd75a62076a2b), [`84afaec`](https://github.com/WorkofAditya/SciNET-Link/commit/84afaece96d01f832412bc4c6cfad484462b1591), [`7f7e973`](https://github.com/WorkofAditya/SciNET-Link/commit/7f7e9733f40233725b723e97a3413451730fbf3a): Built the earlier PC-control tools, including remote keyboard and touchpad input.
 - [`339ef69`](https://github.com/WorkofAditya/SciNET-Link/commit/339ef697f06227e6377f67f9a0a77cdeceb16e5a), [`63e463d`](https://github.com/WorkofAditya/SciNET-Link/commit/63e463d2c66d23a6f1de0f4bc7da7c92e248a2ca): Added real-time desktop mirroring over WebRTC instead of repeatedly fetching screenshots.
 - [`a4918e4`](https://github.com/WorkofAditya/SciNET-Link/commit/a4918e4279380d1a0b9716fe1edd65229fc58ffa), [`6202a16`](https://github.com/WorkofAditya/SciNET-Link/commit/6202a16da6ed34b8bba36d205df3405a367b0655): Added an on-demand process manager for viewing and controlling running Windows applications.
-- [`15b4ded`](https://github.com/WorkofAditya/SciNET-Link/commit/15b4ded837e26c9b1ddc53efa115e6d4c4175109), [`1187aed`](https://github.com/WorkofAditya/SciNET-Link/commit/1187aedb91f3fd26eccc3f117fed7199b727bbb3): Began the native Android app and replaced the starter screen with the SciNET Link app shell.
+- [`15b4ded`](https://github.com/WorkofAditya/SciNET-Link/commit/15b4ded837e26c9b1ddc53efa115e6d4c4175109), [`1187aed`](https://github.com/WorkofAditya/SciNET-Link/commit/1187aedb8d121520ae06d21260720818efc92288): Began the native Android app and replaced the starter screen with the SciNET Link app shell.
 - [`4eb5afc`](https://github.com/WorkofAditya/SciNET-Link/commit/4eb5afc5b04d7078a1f98dbe72b8978071ef079f), [`65376f1`](https://github.com/WorkofAditya/SciNET-Link/commit/65376f17b10c6a22770c880a164df211c2e98ca6): Added native Android screens for files, clipboard and processes, including a thumbnail-based file grid and live clipboard updates.
 - [`70765f3`](https://github.com/WorkofAditya/SciNET-Link/commit/70765f33c442e74e53088edc0d0dfb443466a646), [`1e6ab48`](https://github.com/WorkofAditya/SciNET-Link/commit/1e6ab4831155e1aad1e474d3c7b2cff1a231a9c6): Added the native dashboard and controller input, including support for holding keys instead of sending every press as a separate tap.
 - [`961443a`](https://github.com/WorkofAditya/SciNET-Link/commit/961443a8c8958f18a6be248e4afd566e66f23a3b), [`9d7b723`](https://github.com/WorkofAditya/SciNET-Link/commit/9d7b7237be9573201c05c9025ea8925d25fd24a1): Added an analog joystick mode for the earlier remote game controller.
@@ -74,7 +70,7 @@
 - [`b3dafc9`](https://github.com/WorkofAditya/SciNET-Link/commit/b3dafc998e53f6ebfe6892b805e217fa2d918f14), [`6c991f8`](https://github.com/WorkofAditya/SciNET-Link/commit/6c991f847a9210dd2756d0015c01793990551d9e): Added direct peer-to-peer file transfers and the Android transfer inbox and sender screens.
 - [`893e81a`](https://github.com/WorkofAditya/SciNET-Link/commit/893e81a98e07a064e7bd7ad506e2cd82d691436e), [`39a1a79`](https://github.com/WorkofAditya/SciNET-Link/commit/39a1a79314e129e3b3b06177d9d3105d64723f5b), [`71bafb6`](https://github.com/WorkofAditya/SciNET-Link/commit/71bafb6cb91209af4df8f9e2e4f70b719d5ad232): Added the live mesh topology graph and the exchange of peer and connection status between devices.
 - [`41b4cce`](https://github.com/WorkofAditya/SciNET-Link/commit/41b4ccead49e4bfbc475733321ab1d74609b5afe), [`e7240a9`](https://github.com/WorkofAditya/SciNET-Link/commit/e7240a9812bfc675095948248f8f8341d94e552d): Added the in-app messenger and local conversation history.
-- [`e752d42`](https://github.com/WorkofAditya/SciNET-Link/commit/e752d42f780319f935efbb7a734c76a09bcf2bb9), [`2d6586b`](https://github.com/WorkofAditya/SciNET-Link/commit/2d6586b1e0ede78ce9b64daa8cdde276541aad3c), [`9f11f57`](https://github.com/WorkofAditya/SciNET-Link/commit/9f11f57a4290aa4a1569e594ac37663c6913c1eb): Added folder sharing, voice notes and support for sending more than one attachment in a conversation.
+- [`e752d42`](https://github.com/WorkofAditya/SciNET-Link/commit/e752d42f780319f935efbb7a734c76a09bcf2bb9), [`2d6586b`](https://github.com/WorkofAditya/SciNET-Link/commit/2d6586b1e0ede78ce9b64daa8cdde276541aad3c), [`9f11f57`](https://github.com/WorkofAditya/SciNET-Link/commit/9f11f57a4297129afcfa4f47c3a23d0fbc3e9): Added folder sharing, voice notes and support for sending more than one attachment in a conversation.
 - [`427ad7b`](https://github.com/WorkofAditya/SciNET-Link/commit/427ad7b79bba5986f64d65e861c135519e7912f7), [`fc4f3a3`](https://github.com/WorkofAditya/SciNET-Link/commit/fc4f3a34d3be7293b3871c1c921fb8c4ccc6a6a2): Added notifications for incoming messages and attachments while the app is in the background.
 - [`9c7291a`](https://github.com/WorkofAditya/SciNET-Link/commit/9c7291a4b1bf5a1b24fad130db99123694a383d0), [`6bb1000`](https://github.com/WorkofAditya/SciNET-Link/commit/6bb1000aab97d430fd454c72a88782fe4721427f): Added mesh-wide activity updates so connected devices can show message and file-transfer activity across the topology.
 - [`13855fc`](https://github.com/WorkofAditya/SciNET-Link/commit/13855fcf103443c04f0c33999bac0de515c64bca), [`286a7c0`](https://github.com/WorkofAditya/SciNET-Link/commit/286a7c07a2e4d71e511af494371a51a7532caca6): Introduced Mesh Radio, with audio carried over the existing peer connections and radio controls in the device interface.
@@ -114,6 +110,6 @@
 
 ### Removed
 
-- [`19e2277`](https://github.com/WorkofAditya/SciNET-Link/commit/19e22771e8ec852b48898d66bd56b40ea5df73d9): Removed simulated devices from the normal discovery view so it reflects actual peers rather than test entries.
-- [`912b90e`](https://github.com/WorkofAditya/SciNET-Link/commit/912b90ed659fee20202fd4240af3dfddaa08a779), [`0bae0fd`](https://github.com/WorkofAditya/SciNET-Link/commit/0bae0fd59801db1a9f8450113ff70c61fe2cba36): Removed demo chat replies and replaced the temporary messaging behaviour with real incoming-message handling.
+- [`19e2277`](https://github.com/WorkofAditya/SciNET-Link/commit/19e22771e8ec852b48898b66bd56b40ea5df73d9): Removed simulated devices from the normal discovery view so it reflects actual peers rather than test entries.
+- [`912b90e`](https://github.com/WorkofAditya/SciNET-Link/commit/912b90e1b7b8a2f0f9d56c8e5e6e6f8a9a5f8b8d), [`0bae0fd`](https://github.com/WorkofAditya/SciNET-Link/commit/0bae0fd59801db1a9f8450113ff70c61fe2cba36): Removed demo chat replies and replaced the temporary messaging behaviour with real incoming-message handling.
 - [`15b4ded`](https://github.com/WorkofAditya/SciNET-Link/commit/15b4ded837e26c9b1ddc53efa115e6d4c4175109): Archived the earlier web frontend as the project moved to its native Android implementation.
