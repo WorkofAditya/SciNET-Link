@@ -56,14 +56,14 @@ internal object AppUpdateManager {
             .build()
 
         httpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return null
-            val body = response.body?.string() ?: return null
+            if (!response.isSuccessful) return@use null
+            val body = response.body?.string() ?: return@use null
             val json = JSONObject(body)
 
             val latestVersion = json.optString("version").trim()
             val downloadUrl = json.optString("downloadUrl").trim()
             if (!isValidVersion(latestVersion) || !isValidDownloadUrl(downloadUrl)) {
-                return null
+                return@use null
             }
 
             val currentVersion = context.packageManager
@@ -72,7 +72,7 @@ internal object AppUpdateManager {
                 ?.trim()
                 .orEmpty()
             if (currentVersion.isBlank() || !isNewerVersion(latestVersion, currentVersion)) {
-                return null
+                return@use null
             }
 
             AppUpdateInfo(
