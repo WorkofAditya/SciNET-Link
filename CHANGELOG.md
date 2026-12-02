@@ -31,6 +31,7 @@
 - [`e0376f4`](https://github.com/WorkofAditya/SciNET-Link/commit/e0376f4e34b28f43dd00d70160720818efc92288): The invitation QR dialog now closes automatically as soon as a peer connection succeeds.
 
 - [`4077e11`](https://github.com/WorkofAditya/SciNET-Link/commit/4077e11781376fd1d5e99c0f455aae88f017c506): Prevented QR pairing from attempting a connection when no local route is available, while accepting existing Wi-Fi, Ethernet, and hotspot interfaces.
+- [`2a10b34`](https://github.com/WorkofAditya/SciNET-Link/commit/2a10b344ba35dbd0397f91b87b95df73569f067c): Opened Personal Hotspot settings using the action string instead of a hidden Android SDK constant.
 
 ### Removed
 
