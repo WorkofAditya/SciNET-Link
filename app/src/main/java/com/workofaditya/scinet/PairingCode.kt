@@ -21,14 +21,12 @@ internal const val ACTION_PAIRING_SCAN_QR = "com.workofaditya.scinet.PAIRING_SCA
 internal const val EXTRA_PAIRING_CODE = "com.workofaditya.scinet.PAIRING_CODE"
 
 internal enum class PairingMode {
-    JOIN_LAN,
-    JOIN_HOTSPOT
+    JOIN_LAN
 }
 
 internal enum class PairingPhase {
     IDLE,
     PREPARING,
-    PERMISSION_REQUIRED,
     READY,
     CONNECTING,
     CONNECTED,
@@ -39,10 +37,8 @@ internal data class PairingCode(
     val sessionId: String,
     val mode: PairingMode,
     val deviceId: String,
-    val hostAddress: String? = null,
-    val port: Int = 8765,
-    val ssid: String? = null,
-    val passphrase: String? = null
+    val hostAddress: String,
+    val port: Int = 8765
 )
 
 internal data class PairingUiState(
@@ -50,10 +46,7 @@ internal data class PairingUiState(
     val message: String = "Ready to connect",
     val qrPayload: String? = null,
     val isHost: Boolean = false,
-    val peerName: String? = null,
-    val permissionNeeded: String? = null,
-    val manualNetworkSsid: String? = null,
-    val manualNetworkPassphrase: String? = null
+    val peerName: String? = null
 )
 
 internal object PairingStatus {
@@ -94,32 +87,17 @@ internal object PairingCodeCodec {
         require(sessionPattern.matches(code.sessionId))
         require(deviceIdPattern.matches(code.deviceId))
         require(code.port in 1..65535)
+        require(isValidIpv4(code.hostAddress))
 
-        val payload = JSONObject()
+        return JSONObject()
             .put("type", TYPE)
             .put("version", VERSION)
             .put("session", code.sessionId)
             .put("mode", code.mode.name)
             .put("deviceId", code.deviceId)
+            .put("host", code.hostAddress)
             .put("port", code.port)
-
-        when (code.mode) {
-            PairingMode.JOIN_LAN -> {
-                require(isValidIpv4(code.hostAddress))
-                require(code.ssid == null && code.passphrase == null)
-                payload.put("host", code.hostAddress)
-            }
-
-            PairingMode.JOIN_HOTSPOT -> {
-                require(!code.ssid.isNullOrBlank() && code.ssid.length <= 32)
-                require(!code.passphrase.isNullOrBlank() && code.passphrase.length in 8..63)
-                require(code.hostAddress == null || isValidIpv4(code.hostAddress))
-                payload.put("ssid", code.ssid)
-                payload.put("passphrase", code.passphrase)
-                code.hostAddress?.let { payload.put("host", it) }
-            }
-        }
-        return payload.toString()
+            .toString()
     }
 
     fun decode(raw: String): PairingCode? {
@@ -139,34 +117,18 @@ internal object PairingCodeCodec {
             val mode = runCatching {
                 PairingMode.valueOf(payload.optString("mode"))
             }.getOrNull() ?: return null
+            if (mode != PairingMode.JOIN_LAN) return null
 
-            val hostAddress = payload.optString("host").takeIf { it.isNotBlank() }
-            val ssid = payload.optString("ssid").takeIf { it.isNotBlank() }
-            val passphrase = payload.optString("passphrase").takeIf { it.isNotBlank() }
+            val hostAddress = payload.optString("host")
             val port = payload.optInt("port", -1)
-            if (port !in 1..65535) return null
-
-            when (mode) {
-                PairingMode.JOIN_LAN -> {
-                    if (!isValidIpv4(hostAddress) || ssid != null || passphrase != null) return null
-                }
-
-                PairingMode.JOIN_HOTSPOT -> {
-                    if (ssid == null || ssid.length > 32 ||
-                        passphrase == null || passphrase.length !in 8..63 ||
-                        (hostAddress != null && !isValidIpv4(hostAddress))
-                    ) return null
-                }
-            }
+            if (!isValidIpv4(hostAddress) || port !in 1..65535) return null
 
             PairingCode(
                 sessionId = sessionId,
                 mode = mode,
                 deviceId = deviceId,
                 hostAddress = hostAddress,
-                port = port,
-                ssid = ssid,
-                passphrase = passphrase
+                port = port
             )
         }.getOrNull()
     }
