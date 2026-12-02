@@ -157,6 +157,14 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            var updateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
+            var updatePromptDismissed by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                updateInfo = withContext(Dispatchers.IO) {
+                    AppUpdateManager.checkForUpdate(this@MainActivity)
+                }
+            }
+
             var radioModeEnabled by remember { mutableStateOf(RadioManager.radioModeEnabled) }
             val accent = if (radioModeEnabled) RadioAccent else PeerNodeColor
             MaterialTheme(
@@ -183,8 +191,40 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
+
+                val availableUpdate = updateInfo
+                if (availableUpdate != null && !updatePromptDismissed) {
+                    AppUpdateDialog(
+                        update = availableUpdate,
+                        onDismiss = { updatePromptDismissed = true },
+                        onUpdate = {
+                            runCatching {
+                                AppUpdateManager.enqueueDownload(this@MainActivity, availableUpdate)
+                            }.onSuccess { result ->
+                                updatePromptDismissed = true
+                                val message = if (result.alreadyInProgress) {
+                                    "The SciNET Link update is already downloading or ready to install."
+                                } else {
+                                    "Update download started. Android will open the installer when it finishes."
+                                }
+                                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                            }.onFailure { error ->
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    error.message ?: "Could not start the update download.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    )
+                }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppUpdateManager.handlePendingInstall(this)
     }
 
     override fun onNewIntent(intent: Intent) {
