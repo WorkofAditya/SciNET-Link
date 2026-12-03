@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -244,6 +245,7 @@ private fun MeshGraphScreen(
     var pendingFileBroadcast by remember { mutableStateOf(false) }
     var dropSession by remember { mutableStateOf<SciNETDropSession?>(null) }
     var dropQrVisible by remember { mutableStateOf(false) }
+    var meshHelpVisible by remember { mutableStateOf(false) }
     var apkShareSession by remember { mutableStateOf<ApkShareSession?>(null) }
     var selectedPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var activeConversation by remember { mutableStateOf<PeerConnectionInfo?>(null) }
@@ -630,15 +632,41 @@ private fun MeshGraphScreen(
             }
         )
 
-        Text(
-            if (isRadioMode) "Mesh Radio" else "Mesh Transfer",
+        Row(
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 58.dp, end = 18.dp)
-                .clickable { onModeChange(!isRadioMode) },
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.labelLarge
-        )
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(top = 50.dp, start = 18.dp, end = 18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                if (isRadioMode) "Mesh Radio" else "Mesh Transfer",
+                modifier = Modifier.clickable { onModeChange(!isRadioMode) },
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge
+            )
+
+            Surface(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clickable { meshHelpVisible = true },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = Color.Black
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "?",
+                        color = Color.Black,
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                }
+            }
+        }
 
         Column(
             modifier = Modifier
@@ -798,6 +826,10 @@ private fun MeshGraphScreen(
         }
     }
 
+
+    if (meshHelpVisible) {
+        MeshHelpDialog(onDismiss = { meshHelpVisible = false })
+    }
 
     if (pairingQrVisible) {
         val payload = pairingState.qrPayload
