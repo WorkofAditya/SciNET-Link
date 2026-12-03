@@ -3,18 +3,13 @@
 ### Added
 
 - [`6163682`](https://github.com/WorkofAditya/SciNET-Link/commit/61636824199a74e9c4acb7f7daa3d6762f280ddf) *Rewrite mesh help as a concise app guide*: Replaced the previous help text with a short, structured guide covering connection, file sharing, messages, Mesh Radio, app sharing and updates.
-
 - [`0316a32`](https://github.com/WorkofAditya/SciNET-Link/commit/0316a3299901741b28783ef83d4f399867f24f73) *Add Markdown help popup for mesh modes*: Added an in-app help popup with a dedicated Markdown guide covering Mesh Transfer and Mesh Radio. The guide is rendered with the same formatting and scrollable WebView presentation as update release notes.
 
 ### Changed
 
 - [`a60e6be`](https://github.com/WorkofAditya/SciNET-Link/commit/a60e6be44873d43372ea3a23db9fa4e062c2f3cd) *Reduce mesh help button size*: Reduced the circular help button from 36 dp to 28 dp.
-
 - [`0316a32`](https://github.com/WorkofAditya/SciNET-Link/commit/0316a3299901741b28783ef83d4f399867f24f73) *Reposition mesh mode control and add help button*: Moved the Mesh Transfer / Mesh Radio control to the upper-left and added a circular help button at the upper-right, using the same accent fill as the Show QR button.
-
-### Fixed
-
-### Removed
+- [`bbcf030`](https://github.com/WorkofAditya/SciNET-Link/commit/bbcf030e056114b3041c6442a24d7405860912ff) Updated headings and improved instructions for connecting devices, file sharing, and messaging features.
 
 ## [0.5.0] - 2026-12-03
 
