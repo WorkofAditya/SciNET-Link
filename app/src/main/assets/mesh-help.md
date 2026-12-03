@@ -1,17 +1,34 @@
-# Mesh Transfer
+# Connect Devices
 
-Mesh Transfer lets you share files with other devices connected to your SciNET mesh.
+1. Connect both devices to the same Wi-Fi network. You can also turn on Personal Hotspot on one device and connect the other to it.
+2. On the first device, tap **Show QR**.
+3. On the second device, tap **Scan QR** and scan the code.
+4. Once connected, both devices appear on the mesh.
 
-- **Share through SciNET Drop:** Tap your own device at the centre of the mesh to select files and open the SciNET Drop sharing QR code. Other devices can scan the code and download the shared files in their browser.
-- **Send directly to a peer:** Tap a connected device to open its actions, then choose **Send Files** or **Send Folder**.
-- **Open a conversation:** Long-press a peer to open its message conversation. Long-press your own device to compose a message for all connected devices.
-- **Follow activity:** Active transfers and mesh transfer activity are shown on the mesh graph.
+# File Sharing
+
+- **SciNET Drop:** Tap your own device in the centre of the mesh, select files, then show the sharing QR. The other device can scan it with its camera and download the files in a browser.
+- **Send to a device:** Tap a connected device, choose **Send files** or **Send folder**, then select what to share. The receiving device can accept or decline the transfer.
+- **Transfer progress:** Watch active transfers on the mesh screen.
+
+# Messages
+
+- Long-press a connected device and choose **Messages** to open its conversation.
+- Type a message and tap Send.
+- Use the attachment or microphone controls to send files or voice messages.
+- Long-press your own device to write a message for all connected devices.
 
 # Mesh Radio
 
-Mesh Radio lets connected SciNET devices exchange live voice over the mesh.
+1. Tap **Mesh Transfer** at the top to switch to **Mesh Radio**.
+2. Tap your own device to start or stop a voice broadcast.
+3. For a private conversation, tap a peer and choose the radio conversation option. The other device must accept.
+4. Allow microphone access when asked.
 
-- **Switch modes:** Tap the Mesh Transfer or Mesh Radio label at the top of the screen to switch modes.
-- **Voice broadcast:** In Mesh Radio mode, tap your own device to start or stop a voice broadcast. Allow microphone access when Android asks for it.
-- **Two-way conversation:** Tap a peer to open its actions and choose the radio conversation option. The other device must accept the request.
-- **Compatibility:** Two-way radio conversations require a peer running a SciNET version that supports Radio Mode.
+# Share the App
+
+Double-tap your own device in the centre of the mesh to prepare a SciNET APK QR code and download addresses for another device.
+
+# App Updates
+
+When an update is available, SciNET-Link shows its version and release notes on launch. Tap **Download** to open the APK in your browser, or **Later** to dismiss the reminder for that launch.
