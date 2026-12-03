@@ -1,34 +1,21 @@
-# Connect Devices
+## Connect Devices
 
 1. Connect both devices to the same Wi-Fi network. You can also turn on Personal Hotspot on one device and connect the other to it.
-2. On the first device, tap **Show QR**.
-3. On the second device, tap **Scan QR** and scan the code.
+2. Devices appear immediately when both devices open SciNET-Link on the same network.
+3. If devices do not appear automatically, you can tap **Show QR** on the first device and tap **Scan QR** on the second device to connect manually.
 4. Once connected, both devices appear on the mesh.
 
-# File Sharing
+## File Sharing & Messaging
 
-- **SciNET Drop:** Tap your own device in the centre of the mesh, select files, then show the sharing QR. The other device can scan it with its camera and download the files in a browser.
-- **Send to a device:** Tap a connected device, choose **Send files** or **Send folder**, then select what to share. The receiving device can accept or decline the transfer.
-- **Transfer progress:** Watch active transfers on the mesh screen.
+- Share files of any size using two methods: **With app** and **Without app (SciNET Drop)**.
+- **With app:** Tap a connected device to **Send files**, **Send entire folder**, or **Send Message**. The receiving device can accept or decline the transfer.
+- **Without app:** If the other device does not have SciNET-Link installed, tap your own device icon and select the file you want to share. A QR code will appear. The other device can scan it to start the download, as long as both devices are on the same network.
+- You can also share the SciNET-Link app directly with another device by double-tapping your own device in the centre of the mesh. Scan the displayed QR code using the device on which you want to install the app to download it.
+- Long-press your own device to write a message as broadcast for all connected devices.
 
-# Messages
+## Mesh Radio
 
-- Long-press a connected device and choose **Messages** to open its conversation.
-- Type a message and tap Send.
-- Use the attachment or microphone controls to send files or voice messages.
-- Long-press your own device to write a message for all connected devices.
-
-# Mesh Radio
-
-1. Tap **Mesh Transfer** at the top to switch to **Mesh Radio**.
-2. Tap your own device to start or stop a voice broadcast.
-3. For a private conversation, tap a peer and choose the radio conversation option. The other device must accept.
+1. The app has two modes: **Mesh Transfer** and **Mesh Radio**. Tap **Mesh Transfer** to switch to radio mode.
+2. Tap your own device to start or stop a voice broadcast. A voice broadcast can be heard by all connected devices.
+3. For a private conversation, tap a connected device and choose the radio conversation option. The other device must accept.
 4. Allow microphone access when asked.
-
-# Share the App
-
-Double-tap your own device in the centre of the mesh to prepare a SciNET APK QR code and download addresses for another device.
-
-# App Updates
-
-When an update is available, SciNET-Link shows its version and release notes on launch. Tap **Download** to open the APK in your browser, or **Later** to dismiss the reminder for that launch.
