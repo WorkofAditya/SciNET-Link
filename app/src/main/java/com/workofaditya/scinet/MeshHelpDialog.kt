@@ -16,7 +16,7 @@ internal fun MeshHelpDialog(onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Mesh Transfer & Mesh Radio") },
+        title = { Text("How to Use SciNET-Link") },
         text = { MarkdownPreview(helpMarkdown) },
         confirmButton = {
             TextButton(onClick = onDismiss) {

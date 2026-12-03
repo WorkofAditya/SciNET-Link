@@ -649,7 +649,7 @@ private fun MeshGraphScreen(
 
             Surface(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(20.dp)
                     .clickable { meshHelpVisible = true },
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primary,
@@ -662,7 +662,7 @@ private fun MeshGraphScreen(
                     Text(
                         "?",
                         color = Color.Black,
-                        style = MaterialTheme.typography.titleLarge
+                        fontSize = 14.sp
                     )
                 }
             }
