@@ -1,3 +1,17 @@
+## [Unreleased]
+
+### Added
+
+- [`0316a32`](https://github.com/WorkofAditya/SciNET-Link/commit/0316a3299901741b28783ef83d4f399867f24f73) *Add Markdown help popup for mesh modes*: Added an in-app help popup with a dedicated Markdown guide covering Mesh Transfer and Mesh Radio. The guide is rendered with the same formatting and scrollable WebView presentation as update release notes.
+
+### Changed
+
+- [`0316a32`](https://github.com/WorkofAditya/SciNET-Link/commit/0316a3299901741b28783ef83d4f399867f24f73) *Reposition mesh mode control and add help button*: Moved the Mesh Transfer / Mesh Radio control to the upper-left and added a circular help button at the upper-right, using the same accent fill as the Show QR button.
+
+### Fixed
+
+### Removed
+
 ## [0.5.0] - 2026-12-03
 
 ### Added
