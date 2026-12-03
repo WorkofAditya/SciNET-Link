@@ -7,7 +7,7 @@
 
 ### Changed
 
-- [`a60e6be`](https://github.com/WorkofAditya/SciNET-Link/commit/a60e6be44873d43372ea3a23db9fa4e062c2f3cd) *Reduce mesh help button size*: Reduced the circular help button from 36 dp to 28 dp.
+- [`a60e6be`](https://github.com/WorkofAditya/SciNET-Link/commit/a60e6be44873d43372ea3a23db9fa4e062c2f3cd), [`933e104`](https://github.com/WorkofAditya/SciNET-Link/commit/933e1040fd59d3892d3f49da8e4e761c8cc959d1) *Reduce mesh help button size*: Reduced the circular help button from 36 dp to 20 dp.
 - [`0316a32`](https://github.com/WorkofAditya/SciNET-Link/commit/0316a3299901741b28783ef83d4f399867f24f73) *Reposition mesh mode control and add help button*: Moved the Mesh Transfer / Mesh Radio control to the upper-left and added a circular help button at the upper-right, using the same accent fill as the Show QR button.
 - [`bbcf030`](https://github.com/WorkofAditya/SciNET-Link/commit/bbcf030e056114b3041c6442a24d7405860912ff) Updated headings and improved instructions for connecting devices, file sharing, and messaging features.
 
