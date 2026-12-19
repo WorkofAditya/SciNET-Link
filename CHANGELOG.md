@@ -2,6 +2,8 @@
 
 ### Added
 
+- *Restore GitHub Actions debug APK artifacts*: Added an Android CI workflow that builds the debug APK on pushes to `main` and `feature/**`, pull requests targeting `main`, and manual runs. The APK is uploaded as `SciNET-Link-debug-apk` and retained for 14 days.
+
 - [`40082da`](https://github.com/WorkofAditya/SciNET-Link/commit/40082da23a331594cd906b3f7e6a3e0007f5848a), [`5f017fb`](https://github.com/WorkofAditya/SciNET-Link/commit/5f017fbc16e3176bf29be3c7c951123b3c9c9e2f), [`7f61557`](https://github.com/WorkofAditya/SciNET-Link/commit/7f6155714556d3a7bb98a9f866229eaef5b2e3cd), [`a521a74`](https://github.com/WorkofAditya/SciNET-Link/commit/a521a747a8bb319f40726c38313546580e79815a) *Show folder ZIP creation progress*: Reused the existing transfer progress row during folder scanning and ZIP creation, reporting processed source bytes and switching to normal file-transfer progress when the archive is ready.
 
 - [`6163682`](https://github.com/WorkofAditya/SciNET-Link/commit/61636824199a74e9c4acb7f7daa3d6762f280ddf) *Rewrite mesh help as a concise app guide*: Replaced the previous help text with a short, structured guide covering connection, file sharing, messages, Mesh Radio, app sharing and updates.
