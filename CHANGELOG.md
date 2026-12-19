@@ -2,6 +2,8 @@
 
 ### Added
 
+- *Redesign Help and add a full-screen About page*: Replaced the help popup with a minimal full-screen guide while retaining its existing content. Added an About page with the app logo and version, the developer's GitHub profile, and direct links to Issues / Features, the license, and the changelog.
+
 - *Polish the mesh help popup and add a profile placeholder*: Replaced the stock alert dialog shell with a rounded dark panel that fits SciNET-Link’s interface, without changing the Markdown help guide. Added a matching circular person-icon button beside Help for future profile functionality.
 
 - *Restore GitHub Actions debug APK artifacts*: Added an Android CI workflow that builds the debug APK on pushes to `main` and `feature/**`, pull requests targeting `main`, and manual runs. The APK is uploaded as `SciNET-Link-debug-apk` and retained for 14 days.
