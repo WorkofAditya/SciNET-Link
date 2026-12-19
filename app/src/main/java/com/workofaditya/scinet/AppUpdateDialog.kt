@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import org.commonmark.parser.Parser
@@ -34,18 +35,19 @@ private fun renderMarkdownHtml(markdown: String): String {
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <style>
-            body { font-family: sans-serif; font-size: 14px; line-height: 1.5; color: #ffffff; margin: 0; padding: 0 2px 8px; overflow-wrap: anywhere; }
-            h1, h2, h3, h4 { line-height: 1.25; margin: 16px 0 8px; }
-            h1 { font-size: 1.45em; } h2 { font-size: 1.3em; } h3 { font-size: 1.15em; }
-            p { margin: 8px 0; }
-            ul, ol { padding-left: 22px; margin: 8px 0; }
-            li { margin: 4px 0; }
-            pre, code { background: #3a3a3a; color: #ffffff; border-radius: 4px; }
-            code { padding: 2px 4px; }
-            pre { padding: 10px; white-space: pre-wrap; }
-            blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid #9e9e9e; color: #d0d0d0; }
-            a { color: #8ab4f8; }
-            hr { border: 0; border-top: 1px solid #cccccc; }
+            body { font-family: sans-serif; font-size: 15px; line-height: 1.58; color: #B1BECA; margin: 0; padding: 0 1px 24px; overflow-wrap: anywhere; background: transparent; }
+            h1, h2, h3, h4 { color: #F0F4F8; font-weight: 600; line-height: 1.3; margin: 22px 0 10px; }
+            h1 { font-size: 1.42em; } h2 { font-size: 1.22em; } h3 { font-size: 1.08em; }
+            p { margin: 8px 0 12px; }
+            ul, ol { padding-left: 22px; margin: 8px 0 16px; }
+            li { margin: 7px 0; padding-left: 2px; }
+            strong { color: #E8EEF4; font-weight: 600; }
+            pre, code { background: #17212C; color: #E8EEF4; border-radius: 5px; }
+            code { padding: 2px 5px; }
+            pre { padding: 12px; white-space: pre-wrap; }
+            blockquote { margin: 12px 0; padding-left: 12px; border-left: 2px solid #536578; color: #9BAAB7; }
+            a { color: #91A1FF; text-decoration: none; }
+            hr { border: 0; border-top: 1px solid #293644; margin: 18px 0; }
             img { max-width: 100%; }
           </style>
         </head>
@@ -57,14 +59,15 @@ private fun renderMarkdownHtml(markdown: String): String {
 @Composable
 internal fun MarkdownPreview(
     markdown: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    maxHeight: Dp = 320.dp
 ) {
     val markdownHtml = renderMarkdownHtml(markdown)
 
     AndroidView(
         modifier = modifier
             .padding(top = 12.dp)
-            .heightIn(min = 120.dp, max = 320.dp),
+            .heightIn(min = 120.dp, max = maxHeight),
         factory = { context ->
             WebView(context).apply {
                 setBackgroundColor(AndroidColor.TRANSPARENT)
