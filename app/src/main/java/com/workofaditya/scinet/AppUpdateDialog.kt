@@ -5,7 +5,6 @@ import android.graphics.Color as AndroidColor
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -25,7 +24,7 @@ private val releaseNotesRenderer = HtmlRenderer.builder()
     .escapeHtml(true)
     .build()
 
-private fun renderReleaseNotes(markdown: String): String {
+private fun renderMarkdownHtml(markdown: String): String {
     val content = releaseNotesRenderer.render(
         releaseNotesParser.parse(markdown.ifBlank { "No release notes were provided." })
     )
@@ -56,48 +55,56 @@ private fun renderReleaseNotes(markdown: String): String {
 }
 
 @Composable
+internal fun MarkdownPreview(
+    markdown: String,
+    modifier: Modifier = Modifier
+) {
+    val markdownHtml = renderMarkdownHtml(markdown)
+
+    AndroidView(
+        modifier = modifier
+            .padding(top = 12.dp)
+            .heightIn(min = 120.dp, max = 320.dp),
+        factory = { context ->
+            WebView(context).apply {
+                setBackgroundColor(AndroidColor.TRANSPARENT)
+                settings.javaScriptEnabled = false
+                settings.domStorageEnabled = false
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): Boolean {
+                        val url = request?.url ?: return true
+                        if (url.scheme == "https" || url.scheme == "http") {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, url))
+                            }
+                        }
+                        return true
+                    }
+                }
+            }
+        },
+        update = {
+            it.loadDataWithBaseURL(null, markdownHtml, "text/html", "UTF-8", null)
+        }
+    )
+}
+
+@Composable
 internal fun AppUpdateDialog(
     update: AppUpdateInfo,
     onDismiss: () -> Unit,
     onUpdate: () -> Unit
 ) {
-    val releaseNotesHtml = renderReleaseNotes(update.releaseNotes)
-
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text("New update v${update.version}")
         },
         text = {
-            Column {
-                AndroidView(
-                    modifier = Modifier
-                        .padding(top = 12.dp)
-                        .heightIn(min = 120.dp, max = 320.dp),
-                    factory = { context ->
-                        WebView(context).apply {
-                            setBackgroundColor(AndroidColor.TRANSPARENT)
-                            settings.javaScriptEnabled = false
-                            settings.domStorageEnabled = false
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): Boolean {
-                                    val url = request?.url ?: return true
-                                    if (url.scheme == "https" || url.scheme == "http") {
-                                        runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, url))
-                                        }
-                                    }
-                                    return true
-                                }
-                            }
-                        }
-                    },
-                    update = { it.loadDataWithBaseURL(null, releaseNotesHtml, "text/html", "UTF-8", null) }
-                )
-            }
+            MarkdownPreview(update.releaseNotes)
         },
         confirmButton = {
             Button(onClick = onUpdate) {
