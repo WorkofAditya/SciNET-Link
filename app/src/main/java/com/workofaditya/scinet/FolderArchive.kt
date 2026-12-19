@@ -39,7 +39,8 @@ internal object FolderArchive {
         }
 
         // The scan phase has no reliable denominator yet. Once it completes, report
-        // the exact source-byte total before writing the ZIP.
+        // the provider-reported source-byte total before writing the ZIP; actual reads
+        // correct any size discrepancies as each file is processed.
         onProgress(0L, totalBytes)
 
         val directory = File(context.filesDir, "folder-shares").apply { mkdirs() }
