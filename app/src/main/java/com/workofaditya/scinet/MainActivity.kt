@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -661,23 +662,49 @@ private fun MeshGraphScreen(
                 style = MaterialTheme.typography.labelLarge
             )
 
-            Surface(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clickable { meshHelpVisible = true },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = Color.Black
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clickable { meshHelpVisible = true },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = Color.Black
                 ) {
-                    Text(
-                        "?",
-                        color = Color.Black,
-                        fontSize = 14.sp
-                    )
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "?",
+                            color = Color.Black,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clickable { /* Profile actions will be added later. */ },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = Color.Black
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Person,
+                            contentDescription = "Profile",
+                            tint = Color.Black,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
         }
