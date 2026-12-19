@@ -247,6 +247,7 @@ private fun MeshGraphScreen(
     var dropSession by remember { mutableStateOf<SciNETDropSession?>(null) }
     var dropQrVisible by remember { mutableStateOf(false) }
     var meshHelpVisible by remember { mutableStateOf(false) }
+    var aboutVisible by remember { mutableStateOf(false) }
     var apkShareSession by remember { mutableStateOf<ApkShareSession?>(null) }
     var selectedPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var activeConversation by remember { mutableStateOf<PeerConnectionInfo?>(null) }
@@ -689,7 +690,7 @@ private fun MeshGraphScreen(
                 Surface(
                     modifier = Modifier
                         .size(20.dp)
-                        .clickable { /* Profile actions will be added later. */ },
+                        .clickable { aboutVisible = true },
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
                     contentColor = Color.Black
@@ -870,6 +871,10 @@ private fun MeshGraphScreen(
 
     if (meshHelpVisible) {
         MeshHelpDialog(onDismiss = { meshHelpVisible = false })
+    }
+
+    if (aboutVisible) {
+        AboutScreen(onDismiss = { aboutVisible = false })
     }
 
     if (pairingQrVisible) {
