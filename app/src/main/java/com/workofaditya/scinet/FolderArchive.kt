@@ -50,6 +50,7 @@ internal object FolderArchive {
 
         try {
             var processedBytes = 0L
+            var actualTotalBytes = totalBytes
             ZipOutputStream(archive.outputStream().buffered()).use { zip ->
                 entries.forEach { entry ->
                     if (entry.isDirectory) {
@@ -57,6 +58,7 @@ internal object FolderArchive {
                         zip.closeEntry()
                     } else {
                         zip.putNextEntry(ZipEntry(entry.path))
+                        var fileProcessedBytes = 0L
                         context.contentResolver.openInputStream(entry.document.uri)?.use { input ->
                             val buffer = ByteArray(64 * 1024)
                             while (true) {
@@ -65,12 +67,21 @@ internal object FolderArchive {
                                 if (read == 0) continue
                                 zip.write(buffer, 0, read)
                                 processedBytes += read
-                                onProgress(processedBytes, totalBytes)
+                                fileProcessedBytes += read
+                                onProgress(processedBytes, actualTotalBytes)
                             }
                         } ?: throw IllegalStateException(
                             "Could not read ${entry.document.name ?: "file"}"
                         )
                         zip.closeEntry()
+
+                        // Correct provider-reported sizes against the bytes actually read.
+                        if (fileProcessedBytes != entry.sizeBytes) {
+                            actualTotalBytes = (
+                                actualTotalBytes - entry.sizeBytes + fileProcessedBytes
+                            ).coerceAtLeast(processedBytes)
+                            onProgress(processedBytes, actualTotalBytes)
+                        }
                     }
                 }
             }
@@ -79,7 +90,7 @@ internal object FolderArchive {
                 throw IllegalStateException("The selected folder is empty or could not be archived")
             }
 
-            onProgress(processedBytes, totalBytes)
+            onProgress(processedBytes, actualTotalBytes)
             return FileProvider.getUriForFile(
                 context,
                 context.packageName + ".files",
