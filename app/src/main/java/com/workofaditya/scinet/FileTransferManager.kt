@@ -130,7 +130,7 @@ internal object FileTransferManager {
         }
         return records.values
             .map { synchronized(it) { it.snapshot() } }
-            .sortedWith(compareBy<TransferUiItem> { it.isFolderPreparation }.thenBy { it.id })
+            .sortedWith(compareBy<TransferUiItem> { if (it.isFolderPreparation) 1 else 0 }.thenBy { it.id })
     }
 
     fun registerDrop(
