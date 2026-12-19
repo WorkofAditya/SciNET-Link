@@ -445,6 +445,7 @@ private fun MeshGraphScreen(
                 target.name,
                 FolderArchive.folderName(context, treeUri)
             )
+            transfers = FileTransferManager.items()
             coroutineScope.launch {
                 runCatching {
                     val archiveUri = withContext(Dispatchers.IO) {
