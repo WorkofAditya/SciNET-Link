@@ -18,6 +18,7 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.os.ext.SdkExtensions
 import android.util.Log
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -1208,8 +1209,16 @@ class PeerNetworkService : Service() {
         }
     }
 
+    private fun supportsNetworkScopedNsd(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            SdkExtensions.getExtensionVersion(Build.VERSION_CODES.TIRAMISU) >= 3
+
+    private fun supportsLiveNsdResolution(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            SdkExtensions.getExtensionVersion(Build.VERSION_CODES.TIRAMISU) >= 7
+
     private fun localDiscoveryNetworks(): List<Network> {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return emptyList()
+        if (!supportsNetworkScopedNsd()) return emptyList()
         val connectivity = getSystemService(ConnectivityManager::class.java)
         return runCatching {
             connectivity.allNetworks.filter { network ->
@@ -1228,7 +1237,7 @@ class PeerNetworkService : Service() {
         if (discoveryListeners.isNotEmpty()) return
 
         val networks = localDiscoveryNetworks()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && networks.isNotEmpty()) {
+        if (supportsNetworkScopedNsd() && networks.isNotEmpty()) {
             networks.forEach(::startServiceDiscoveryOnNetwork)
         } else {
             // Compatibility fallback for older Android releases and hotspot-owner
@@ -1312,7 +1321,7 @@ class PeerNetworkService : Service() {
 
         discoveryListeners[key] = listener
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && network != null) {
+            if (supportsNetworkScopedNsd() && network != null) {
                 nsdManager.discoverServices(
                     PEER_SERVICE_TYPE,
                     NsdManager.PROTOCOL_DNS_SD,
@@ -1713,7 +1722,7 @@ class PeerNetworkService : Service() {
                 // Prefer the complete address list. Some OEM NSD implementations still
                 // populate only the legacy host field, so retain it as a fallback.
                 val addresses = buildList {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    if (supportsLiveNsdResolution()) {
                         addAll(info.hostAddresses)
                     }
                     info.host?.let(::add)
@@ -1729,7 +1738,7 @@ class PeerNetworkService : Service() {
                     return
                 }
 
-                val peerNetwork = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val peerNetwork = if (supportsNetworkScopedNsd()) {
                     info.network
                 } else {
                     null
@@ -1779,7 +1788,7 @@ class PeerNetworkService : Service() {
         }
 
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (supportsLiveNsdResolution()) {
                 val listener = object : NsdManager.ServiceInfoCallback {
                     override fun onServiceUpdated(serviceInfo: NsdServiceInfo) {
                         handleResolvedInfo(serviceInfo)
@@ -1795,7 +1804,7 @@ class PeerNetworkService : Service() {
                     }
 
                     override fun onServiceInfoCallbackUnregistered() {
-                        if (!finished.get()) finishResolution(retry = true)
+                        if (!finished.get() && !legacyStarted.get()) finishResolution(retry = true)
                     }
                 }
                 modernListener = listener
