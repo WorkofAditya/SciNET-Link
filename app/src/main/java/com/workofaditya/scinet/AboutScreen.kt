@@ -256,7 +256,7 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                 color = AboutPanel
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
@@ -394,22 +394,24 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                 )
                             }
 
-                            Row(
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .height(48.dp)
                                     .padding(bottom = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                contentAlignment = Alignment.Center
                             ) {
-                                Spacer(modifier = Modifier.size(80.dp))
                                 Text(
                                     text = if (activeSheet == AboutSheet.LOGS) "Network Logs" else "SciNET-Link Changelog",
                                     color = AboutPrimaryText,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.weight(1f)
+                                    textAlign = TextAlign.Center
                                 )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    modifier = Modifier.align(Alignment.CenterEnd),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     if (activeSheet == AboutSheet.LOGS) {
                                         IconButton(onClick = { copyNetworkLogs(context) }) {
                                             Icon(
