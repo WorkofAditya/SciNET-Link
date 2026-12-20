@@ -2068,6 +2068,7 @@ class PeerNetworkService : Service() {
     }
 
     override fun onDestroy() {
+        subnetDiscoveryJob?.cancel()
         discoveryRefreshJob?.cancel()
         peerReconciliationJob?.cancel()
         serverRetryJob?.cancel()
