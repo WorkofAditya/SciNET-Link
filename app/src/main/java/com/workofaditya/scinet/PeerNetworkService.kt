@@ -56,6 +56,7 @@ import okio.ByteString
 import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.Proxy
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -473,6 +474,9 @@ class PeerNetworkService : Service() {
     private lateinit var deviceId: String
     private lateinit var deviceName: String
     private val httpClient = OkHttpClient.Builder()
+        // Peer traffic is always addressed directly to private LAN IPs. Never send
+        // these WebSocket or QR probes through a system HTTP proxy.
+        .proxy(Proxy.NO_PROXY)
         .pingInterval(20, TimeUnit.SECONDS)
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -1445,6 +1449,8 @@ class PeerNetworkService : Service() {
         }
 
         val request = NetworkRequest.Builder()
+            // Do not require INTERNET: local-only Wi-Fi/hotspot networks are valid.
+            .clearCapabilities()
             .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI)
             .addTransportType(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
             .build()
