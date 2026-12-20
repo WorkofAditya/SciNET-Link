@@ -3,11 +3,9 @@ package com.workofaditya.scinet
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkInterface
-import android.net.LinkAddress
 import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.net.InetAddress
-import java.util.Collections
 
 /**
  * Describes one directly connected private IPv4 subnet that can be probed without DNS.
