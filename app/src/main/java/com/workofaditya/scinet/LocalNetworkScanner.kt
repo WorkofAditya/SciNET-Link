@@ -69,7 +69,13 @@ internal object LocalNetworkScanner {
             if (!ipv4.isSiteLocalAddress || ipv4.isLoopbackAddress) return
             if (prefixLength !in LocalIpv4Subnet.MIN_SCAN_PREFIX..30) return
 
-            val key = "${ipv4.address.joinToString(".") { (it.toInt() and 0xFF).toString() }}/$prefixLength"
+            val hostValue = ipv4.address.fold(0L) { result, byte ->
+                (result shl 8) or (byte.toLong() and 0xFFL)
+            }
+            val hostBits = 32 - prefixLength
+            val mask = (0xFFFF_FFFFuL shl hostBits).toLong() and 0xFFFF_FFFFL
+            val subnetAddress = hostValue and mask
+            val key = "$subnetAddress/$prefixLength"
             val subnet = LocalIpv4Subnet(ipv4, prefixLength, network, source)
             val existing = candidates[key]
             if (existing == null || (existing.network == null && network != null)) {
