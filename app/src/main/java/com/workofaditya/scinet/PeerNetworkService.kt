@@ -67,7 +67,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.seconds
 
-private const val NETWORK_LOG_TAG = "SciNET-Network"
+private const val NETWORK_LOG_TAG = NetworkLogStore.TAG
 private const val PEER_PORT = 8765
 private const val PEER_SERVICE_TYPE = "_scinet._tcp."
 private const val PEER_PROTOCOL_VERSION = 2
@@ -488,6 +488,7 @@ class PeerNetworkService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        NetworkLogStore.initialize(applicationContext)
         RadioManager.initialize(applicationContext)
         val preferences = getSharedPreferences("scinet-peer", Context.MODE_PRIVATE)
         deviceId = preferences.getString("device_id", null)
@@ -498,12 +499,14 @@ class PeerNetworkService : Service() {
 
         PeerNetworkState.localDeviceId = deviceId
         PeerNetworkState.localDeviceName = deviceName
+        NetworkLogStore.i("Peer service created: name=$deviceName, deviceId=$deviceId, Android=${Build.VERSION.SDK_INT}, port=$PEER_PORT, protocol=$PEER_PROTOCOL_VERSION")
         nsdManager = getSystemService(NsdManager::class.java)
         createNotificationChannel()
         acquireMulticastLock()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        NetworkLogStore.i("Peer service start command: action=${intent?.action ?: "default"}, startId=$startId")
         when (intent?.action) {
             ACTION_RADIO_MICROPHONE_ACTIVE -> radioMicrophoneActive = true
             ACTION_RADIO_MICROPHONE_STOPPED -> radioMicrophoneActive = false
@@ -709,6 +712,7 @@ class PeerNetworkService : Service() {
 
     private fun startPeerServer() {
         try {
+            NetworkLogStore.i("Starting peer server on 0.0.0.0:$PEER_PORT")
             httpServer = embeddedServer(CIO, host = "0.0.0.0", port = PEER_PORT) {
                 install(WebSockets) {
                     pingPeriod = 20.seconds
@@ -1146,9 +1150,11 @@ class PeerNetworkService : Service() {
                 }
             }.start(wait = false)
 
-            runCatching { startNsd() }
+            NetworkLogStore.i("Peer server started on port $PEER_PORT; beginning service registration and discovery")
+            runCatching { startNsd() }.onFailure { NetworkLogStore.e("Could not start NSD", it) }
             updateNotification("Peer server active • discovering nearby SciNET nodes")
         } catch (error: Exception) {
+            NetworkLogStore.e("Peer server failed to start: ${error.message}", error)
             httpServer = null
             updateNotification("Peer server could not start: " + (error.message ?: "port unavailable"))
             if (serverRetryJob?.isActive != true) {
@@ -1182,19 +1188,23 @@ class PeerNetworkService : Service() {
         val serviceInfo = createPeerServiceInfo()
         lateinit var listener: NsdManager.RegistrationListener
         listener = object : NsdManager.RegistrationListener {
-            override fun onServiceRegistered(service: NsdServiceInfo) = Unit
+            override fun onServiceRegistered(service: NsdServiceInfo) {
+                NetworkLogStore.i("mDNS service registered: ${service.serviceName}, type=${service.serviceType}, port=${service.port}, deviceId=$deviceId")
+            }
 
             override fun onRegistrationFailed(service: NsdServiceInfo, errorCode: Int) {
-                Log.e(NETWORK_LOG_TAG, "mDNS service registration failed: $errorCode")
+                NetworkLogStore.e("mDNS service registration failed: $errorCode")
                 if (registrationListener !== this) return
                 registrationListener = null
                 scheduleNsdRecovery(reRegister = true)
             }
 
-            override fun onServiceUnregistered(service: NsdServiceInfo) = Unit
+            override fun onServiceUnregistered(service: NsdServiceInfo) {
+                NetworkLogStore.w("mDNS service unregistered: ${service.serviceName}")
+            }
 
             override fun onUnregistrationFailed(service: NsdServiceInfo, errorCode: Int) {
-                Log.w(NETWORK_LOG_TAG, "mDNS service unregistration failed: $errorCode")
+                NetworkLogStore.w("mDNS service unregistration failed: $errorCode")
                 if (registrationListener !== this) return
                 registrationListener = null
                 scheduleNsdRecovery(reRegister = true)
@@ -1254,25 +1264,25 @@ class PeerNetworkService : Service() {
         lateinit var listener: NsdManager.DiscoveryListener
         listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {
-                Log.i(NETWORK_LOG_TAG, "mDNS discovery started on $key")
+                NetworkLogStore.i("mDNS discovery started on $key")
             }
 
             override fun onDiscoveryStopped(serviceType: String) {
                 if (discoveryListeners.remove(key, this)) {
-                    Log.w(NETWORK_LOG_TAG, "mDNS discovery stopped on $key")
+                    NetworkLogStore.w("mDNS discovery stopped on $key")
                     scheduleNsdRecovery()
                 }
             }
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
                 discoveryListeners.remove(key, this)
-                Log.e(NETWORK_LOG_TAG, "mDNS discovery start failed on $key: $errorCode")
+                NetworkLogStore.e("mDNS discovery start failed on $key: $errorCode")
                 scheduleNsdRecovery()
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
                 discoveryListeners.remove(key, this)
-                Log.w(NETWORK_LOG_TAG, "mDNS discovery stop failed on $key: $errorCode")
+                NetworkLogStore.w("mDNS discovery stop failed on $key: $errorCode")
                 scheduleNsdRecovery()
             }
 
@@ -1280,7 +1290,7 @@ class PeerNetworkService : Service() {
                 if (discoveryListeners[key] !== this) return
                 if (service.serviceName == "SciNET-" + deviceId.take(8)) return
                 if (!service.serviceName.startsWith("SciNET-")) return
-                Log.d(NETWORK_LOG_TAG, "mDNS found ${service.serviceName} on $key")
+                NetworkLogStore.d("mDNS found ${service.serviceName} on $key")
                 knownServiceInfos[service.serviceName] = service
                 if (queuedServiceNames.add(service.serviceName)) {
                     serviceGenerations[service.serviceName] = discoveryEventSequence.incrementAndGet()
@@ -1339,7 +1349,7 @@ class PeerNetworkService : Service() {
             }
         } catch (error: Exception) {
             discoveryListeners.remove(key, listener)
-            Log.e(NETWORK_LOG_TAG, "Could not start mDNS discovery on $key: ${error.message}", error)
+            NetworkLogStore.e("Could not start mDNS discovery on $key: ${error.message}", error)
             scheduleNsdRecovery()
         }
     }
@@ -1466,7 +1476,7 @@ class PeerNetworkService : Service() {
             .build()
 
         fun refreshAfterLanChange(reason: String) {
-            Log.i(NETWORK_LOG_TAG, "LAN network changed: $reason")
+            NetworkLogStore.i("LAN network changed: $reason")
             if (httpServer != null) {
                 closePeerConnectionsForNetworkChange()
                 scheduleNsdRecovery(reRegister = true)
@@ -1476,13 +1486,13 @@ class PeerNetworkService : Service() {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 val previous = observedLanNetworks.put(network, addressesFor(network))
-                Log.i(NETWORK_LOG_TAG, "LAN network available: $network")
+                NetworkLogStore.i("LAN network available: $network")
                 if (previous == null) refreshAfterLanChange("available $network")
             }
 
             override fun onLost(network: Network) {
                 val previous = observedLanNetworks.remove(network)
-                Log.w(NETWORK_LOG_TAG, "LAN network lost: $network")
+                NetworkLogStore.w("LAN network lost: $network")
                 if (previous != null) refreshAfterLanChange("lost $network")
             }
 
@@ -1499,7 +1509,7 @@ class PeerNetworkService : Service() {
             manager.registerNetworkCallback(request, callback)
             networkCallback = callback
         }.onFailure { error ->
-            Log.e(NETWORK_LOG_TAG, "Could not monitor Wi-Fi/Ethernet networks: ${error.message}", error)
+            NetworkLogStore.e("Could not monitor Wi-Fi/Ethernet networks: ${error.message}", error)
         }
     }
 
@@ -1544,7 +1554,10 @@ class PeerNetworkService : Service() {
         source: String,
         localAddress: Inet4Address? = null
     ) {
-        if (id.isBlank() || id == deviceId || host.isBlank() || port !in 1..65535) return
+        if (id.isBlank() || id == deviceId || host.isBlank() || port !in 1..65535) {
+            NetworkLogStore.w("Ignored invalid discovered endpoint: id=$id, host=$host, port=$port, source=$source")
+            return
+        }
 
         val existing = endpoints[id]
         if (existing?.transport == "qr" && connectionJobs[id]?.isActive == true) return
@@ -1577,7 +1590,7 @@ class PeerNetworkService : Service() {
             .put("connected", PeerNetworkState.peers[id]?.optBoolean("connected") == true)
             .put("updatedAt", now)
 
-        Log.i(NETWORK_LOG_TAG, "Discovered ${endpoint.name} ($id) at $host:$port via $source")
+        NetworkLogStore.i("Discovered ${endpoint.name} ($id) at $host:$port via $source; network=${endpoint.network ?: "interface-bound=${endpoint.localAddress}"}; service=${endpoint.serviceName}")
         startPeerConnection(endpoint)
     }
 
@@ -1602,11 +1615,11 @@ class PeerNetworkService : Service() {
             val connectivity = getSystemService(ConnectivityManager::class.java)
             val subnets = LocalNetworkScanner.discoverSubnets(connectivity)
             if (subnets.isEmpty()) {
-                Log.d(NETWORK_LOG_TAG, "Fallback scan skipped: no bounded private Wi-Fi/Ethernet subnet found")
+                NetworkLogStore.d("Fallback scan skipped: no bounded private Wi-Fi/Ethernet subnet found")
                 return
             }
 
-            Log.d(NETWORK_LOG_TAG, "Fallback scanning ${subnets.size} private subnet(s)")
+            NetworkLogStore.d("Fallback scanning ${subnets.size} private subnet(s)")
             for (subnet in subnets) {
                 val client = httpClient.newBuilder()
                     .connectTimeout(700, TimeUnit.MILLISECONDS)
@@ -1664,7 +1677,7 @@ class PeerNetworkService : Service() {
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            Log.w(NETWORK_LOG_TAG, "Fallback subnet scan failed: ${error.message}", error)
+            NetworkLogStore.e("Fallback subnet scan failed: ${error.message}", error)
         } finally {
             subnetDiscoveryRunning.set(false)
         }
@@ -1746,7 +1759,7 @@ class PeerNetworkService : Service() {
                     ?.hostAddress
                     .orEmpty()
                 if (host.isBlank()) {
-                    Log.w(NETWORK_LOG_TAG, "mDNS resolved ${service.serviceName} without a private IPv4 address")
+                    NetworkLogStore.w("mDNS resolved ${service.serviceName} without a private IPv4 address")
                     retry = true
                     return
                 }
@@ -1781,7 +1794,7 @@ class PeerNetworkService : Service() {
 
         val legacyListener = object : NsdManager.ResolveListener {
             override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
-                Log.w(NETWORK_LOG_TAG, "Legacy mDNS resolution failed for ${service.serviceName}: $errorCode")
+                NetworkLogStore.w("Legacy mDNS resolution failed for ${service.serviceName}: $errorCode")
                 finishResolution(retry = true)
             }
 
@@ -1795,7 +1808,7 @@ class PeerNetworkService : Service() {
             try {
                 nsdManager.resolveService(service, legacyListener)
             } catch (error: Exception) {
-                Log.w(NETWORK_LOG_TAG, "Could not start legacy mDNS resolution for ${service.serviceName}: ${error.message}")
+                NetworkLogStore.w("Could not start legacy mDNS resolution for ${service.serviceName}: ${error.message}", error)
                 finishResolution(retry = true)
             }
         }
@@ -1813,7 +1826,7 @@ class PeerNetworkService : Service() {
                     }
 
                     override fun onServiceLost() {
-                        Log.w(NETWORK_LOG_TAG, "mDNS service was lost while resolving ${service.serviceName}")
+                        NetworkLogStore.w("mDNS service was lost while resolving ${service.serviceName}")
                         finishResolution(retry = true)
                     }
 
@@ -2072,7 +2085,7 @@ class PeerNetworkService : Service() {
                     }
 
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                        Log.w(NETWORK_LOG_TAG, "WebSocket to ${peer.id} at ${currentPeer.host} failed: ${t.message}; HTTP=${response?.code}")
+                        NetworkLogStore.e("WebSocket to ${peer.id} at ${currentPeer.host} failed: ${t.message}; HTTP=${response?.code}", t)
                         opened.complete(false)
                         closed.complete(Unit)
                         clearConnectionState()
