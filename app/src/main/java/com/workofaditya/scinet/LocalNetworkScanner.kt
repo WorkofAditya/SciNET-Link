@@ -68,11 +68,17 @@ internal data class LocalIpv4Subnet(
  * No DNS names or external services are used by the fallback discovery scan.
  */
 internal object LocalNetworkScanner {
-    fun localAddressForPeer(connectivity: ConnectivityManager, peerAddress: String): Inet4Address? {
+    fun subnetForPeer(connectivity: ConnectivityManager, peerAddress: String): LocalIpv4Subnet? {
         val peer = runCatching { InetAddress.getByName(peerAddress) as? Inet4Address }.getOrNull()
             ?: return null
-        return discoverSubnets(connectivity).firstOrNull { it.contains(peer) }?.localAddress
+        return discoverSubnets(connectivity)
+            .filter { it.contains(peer) }
+            .sortedByDescending { it.network != null }
+            .firstOrNull()
     }
+
+    fun localAddressForPeer(connectivity: ConnectivityManager, peerAddress: String): Inet4Address? =
+        subnetForPeer(connectivity, peerAddress)?.localAddress
 
     fun discoverSubnets(connectivity: ConnectivityManager): List<LocalIpv4Subnet> {
         val candidates = LinkedHashMap<String, LocalIpv4Subnet>()
