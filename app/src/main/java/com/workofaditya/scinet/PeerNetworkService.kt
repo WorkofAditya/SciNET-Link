@@ -438,7 +438,8 @@ class PeerNetworkService : Service() {
         val resolvedAt: Long,
         val transport: String = "lan",
         val pairingSession: String? = null,
-        val network: Network? = null
+        val network: Network? = null,
+        val localAddress: Inet4Address? = null
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -1540,7 +1541,8 @@ class PeerNetworkService : Service() {
         port: Int,
         serviceName: String?,
         network: Network?,
-        source: String
+        source: String,
+        localAddress: Inet4Address? = null
     ) {
         if (id.isBlank() || id == deviceId || host.isBlank() || port !in 1..65535) return
 
@@ -1556,7 +1558,12 @@ class PeerNetworkService : Service() {
             port = port,
             serviceName = serviceName,
             resolvedAt = now,
-            network = network
+            network = network,
+            localAddress = localAddress ?: if (network == null) {
+                LocalNetworkScanner.localAddressForPeer(
+                    getSystemService(ConnectivityManager::class.java), host
+                )
+            } else null
         )
         endpoints[id] = endpoint
         sessionRegistry.markDiscovered(id)
@@ -1605,7 +1612,11 @@ class PeerNetworkService : Service() {
                     .readTimeout(700, TimeUnit.MILLISECONDS)
                     .callTimeout(1500, TimeUnit.MILLISECONDS)
                     .apply {
-                        subnet.network?.let { socketFactory(it.socketFactory) }
+                        if (subnet.network != null) {
+                            socketFactory(subnet.network.socketFactory)
+                        } else {
+                            socketFactory(LocalAddressSocketFactory(subnet.localAddress))
+                        }
                     }
                     .build()
                 val limiter = Semaphore(32)
@@ -1641,7 +1652,8 @@ class PeerNetworkService : Service() {
                                     port = port,
                                     serviceName = null,
                                     network = subnet.network,
-                                    source = "subnet scan"
+                                    source = "subnet scan",
+                                    localAddress = subnet.localAddress
                                 )
                             }
                         }
@@ -1753,7 +1765,12 @@ class PeerNetworkService : Service() {
                     port = info.port,
                     serviceName = service.serviceName,
                     network = peerNetwork,
-                    source = "mDNS"
+                    source = "mDNS",
+                    localAddress = if (peerNetwork == null) {
+                        LocalNetworkScanner.localAddressForPeer(
+                            getSystemService(ConnectivityManager::class.java), host
+                        )
+                    } else null
                 )
                 resolutionAttempts.remove(service.serviceName)
             } finally {
@@ -1892,9 +1909,15 @@ class PeerNetworkService : Service() {
                     .header("User-Agent", "SciNET Android Mesh/1")
                     .build()
 
-                val transportClient = currentPeer.network?.let { network ->
-                    httpClient.newBuilder().socketFactory(network.socketFactory).build()
-                } ?: httpClient
+                val transportClient = when {
+                    currentPeer.network != null -> httpClient.newBuilder()
+                        .socketFactory(currentPeer.network.socketFactory)
+                        .build()
+                    currentPeer.localAddress != null -> httpClient.newBuilder()
+                        .socketFactory(LocalAddressSocketFactory(currentPeer.localAddress))
+                        .build()
+                    else -> httpClient
+                }
                 val socket = transportClient.newWebSocket(request, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
                         if (!sessionRegistry.isCurrent(session)) {
