@@ -1433,6 +1433,7 @@ class PeerNetworkService : Service() {
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                Log.i(NETWORK_LOG_TAG, "Network available: $network")
                 val previous = observedNetwork
                 observedNetwork = network
                 observedLinkAddresses = manager.getLinkProperties(network)
@@ -1449,6 +1450,7 @@ class PeerNetworkService : Service() {
             }
 
             override fun onLost(network: Network) {
+                Log.w(NETWORK_LOG_TAG, "Network lost: $network")
                 if (observedNetwork == network) {
                     observedNetwork = null
                     observedLinkAddresses = ""
@@ -1559,7 +1561,7 @@ class PeerNetworkService : Service() {
             delay(2200L)
             while (isActive) {
                 scanLocalSubnets()
-                delay(18_000L)
+                delay(10_000L)
             }
         }
     }
@@ -1698,11 +1700,14 @@ class PeerNetworkService : Service() {
 
                         // Android 14+ exposes all resolved addresses. Prefer IPv4
                         // whenever available; older Android versions fall back to host.
-                        val addresses = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                            info.hostAddresses
-                        } else {
-                            listOfNotNull(info.host)
-                        }
+                        val addresses = buildList {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                addAll(info.hostAddresses)
+                            }
+                            // Retain the legacy single-host result as a fallback for
+                            // OEM NSD implementations that return an empty address list.
+                            info.host?.let(::add)
+                        }.distinct()
                         // This server is currently bound to 0.0.0.0, so dial
                         // the IPv4 result even when Android also reports IPv6.
                         val host = addresses
