@@ -1177,6 +1177,7 @@ class PeerNetworkService : Service() {
             updateNotification("Peer server could not start: " + (error.message ?: "port unavailable"))
             if (serverRetryJob?.isActive != true) {
                 serverRetryJob = scope.launch {
+                    NetworkLogStore.w("Retrying peer server startup in 5 seconds")
                     delay(5000L)
                     serverRetryJob = null
                     if (isActive && httpServer == null) startPeerServer()
@@ -1320,6 +1321,7 @@ class PeerNetworkService : Service() {
 
             override fun onServiceLost(service: NsdServiceInfo) {
                 if (discoveryListeners[key] !== this) return
+                NetworkLogStore.w("mDNS advertisement lost: ${service.serviceName} on $key")
                 serviceResolutionQueue.removeIf { it.serviceName == service.serviceName }
                 queuedServiceNames.remove(service.serviceName)
                 resolutionAttempts.remove(service.serviceName)
@@ -1546,8 +1548,10 @@ class PeerNetworkService : Service() {
         val attempts = resolutionAttempts.merge(service.serviceName, 1) { previous, oneMore ->
             previous + oneMore
         } ?: 1
+        NetworkLogStore.w("mDNS resolution retry $attempts for ${service.serviceName}")
 
         if (attempts > 2) {
+            NetworkLogStore.e("mDNS resolution exhausted retries for ${service.serviceName}; scheduling discovery recovery")
             resolutionAttempts.remove(service.serviceName)
             scheduleNsdRecovery()
             return
@@ -1729,6 +1733,7 @@ class PeerNetworkService : Service() {
             return
         }
 
+        NetworkLogStore.d("Resolving mDNS service ${service.serviceName}, generation=$serviceGeneration")
         val finished = AtomicBoolean(false)
         val legacyStarted = AtomicBoolean(false)
         var modernListener: NsdManager.ServiceInfoCallback? = null
@@ -2216,6 +2221,10 @@ class PeerNetworkService : Service() {
                     setReferenceCounted(false)
                     acquire()
                 }
+        }.onSuccess {
+            NetworkLogStore.i("Wi-Fi multicast lock acquired for mDNS discovery")
+        }.onFailure {
+            NetworkLogStore.w("Could not acquire Wi-Fi multicast lock: ${it.message}", it)
         }
     }
 
