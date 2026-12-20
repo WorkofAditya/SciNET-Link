@@ -17,6 +17,13 @@ internal data class LocalIpv4Subnet(
     val network: Network?,
     val source: String
 ) {
+    fun contains(address: Inet4Address): Boolean {
+        if (prefixLength !in MIN_SCAN_PREFIX..30) return false
+        val hostBits = 32 - prefixLength
+        val mask = (0xFFFF_FFFFuL shl hostBits).toLong() and 0xFFFF_FFFFL
+        return (ipv4ToLong(address) and mask) == (ipv4ToLong(localAddress) and mask)
+    }
+
     fun peerAddresses(): Sequence<Inet4Address> = sequence {
         if (prefixLength !in MIN_SCAN_PREFIX..30) return@sequence
 
@@ -61,6 +68,12 @@ internal data class LocalIpv4Subnet(
  * No DNS names or external services are used by the fallback discovery scan.
  */
 internal object LocalNetworkScanner {
+    fun localAddressForPeer(connectivity: ConnectivityManager, peerAddress: String): Inet4Address? {
+        val peer = runCatching { InetAddress.getByName(peerAddress) as? Inet4Address }.getOrNull()
+            ?: return null
+        return discoverSubnets(connectivity).firstOrNull { it.contains(peer) }?.localAddress
+    }
+
     fun discoverSubnets(connectivity: ConnectivityManager): List<LocalIpv4Subnet> {
         val candidates = LinkedHashMap<String, LocalIpv4Subnet>()
 
@@ -124,4 +137,49 @@ internal object LocalNetworkScanner {
 
         return candidates.values.toList()
     }
+}
+
+/**
+ * Binds unscoped local-network sockets to the interface address whose subnet
+ * contains the peer. This is used for hotspot downstream interfaces that Android
+ * exposes through NetworkInterface but not as a ConnectivityManager Network.
+ */
+internal class LocalAddressSocketFactory(
+    private val localAddress: Inet4Address
+) : javax.net.SocketFactory() {
+    override fun createSocket(): java.net.Socket =
+        java.net.Socket().apply {
+            bind(java.net.InetSocketAddress(localAddress, 0))
+        }
+
+    override fun createSocket(host: String, port: Int): java.net.Socket =
+        createSocket().apply { connect(java.net.InetSocketAddress(host, port)) }
+
+    override fun createSocket(
+        host: String,
+        port: Int,
+        localHost: InetAddress,
+        localPort: Int
+    ): java.net.Socket =
+        java.net.Socket().apply {
+            bind(java.net.InetSocketAddress(localHost, localPort))
+            connect(java.net.InetSocketAddress(host, port))
+        }
+
+    override fun createSocket(address: InetAddress, port: Int): java.net.Socket =
+        java.net.Socket().apply {
+            bind(java.net.InetSocketAddress(localAddress, 0))
+            connect(java.net.InetSocketAddress(address, port))
+        }
+
+    override fun createSocket(
+        address: InetAddress,
+        port: Int,
+        localAddress: InetAddress,
+        localPort: Int
+    ): java.net.Socket =
+        java.net.Socket().apply {
+            bind(java.net.InetSocketAddress(localAddress, localPort))
+            connect(java.net.InetSocketAddress(address, port))
+        }
 }
