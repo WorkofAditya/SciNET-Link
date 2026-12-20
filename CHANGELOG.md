@@ -2,15 +2,15 @@
 
 ### Added
 
-- Added the tagline "Beyond the noise of networks, connection finds its own way." beneath the SciNET-Link name on the About page, using the version number's secondary text color, and placed the version number directly below it.
+- [`6e0f0c4`](https://github.com/WorkofAditya/SciNET-Link/commit/6e0f0c42921867b7781089348018c88d55876b09) Update About screen and in-app changelog: Added the tagline "Beyond the noise of networks, connection finds its own way." beneath the SciNET-Link name on the About page, using the version number's secondary text color, and placed the version number directly below it.
 
-- Added an animated in-app changelog bottom sheet that slides up from the bottom of the screen. It loads the repository's CHANGELOG.md directly and displays it as formatted Markdown by reusing the existing CommonMark preview used for release notes. Added loading and error states, retry support, and dismissal through the close button, back button, or tapping the backdrop.
+- [`6e0f0c4`](https://github.com/WorkofAditya/SciNET-Link/commit/6e0f0c42921867b7781089348018c88d55876b09) Update About screen and in-app changelog: Added an animated in-app changelog bottom sheet that slides up from the bottom of the screen. It loads the repository's CHANGELOG.md directly and displays it as formatted Markdown by reusing the existing CommonMark preview used for release notes. Added loading and error states, retry support, and dismissal through the close button, back button, or tapping the backdrop.
 
-- Redesign Help and add a full-screen About page: Replaced the help popup with a minimal full-screen guide while retaining its existing content. Added an About page with the app logo and version, the developer's GitHub profile, and direct links to Issues / Features, the license, and the changelog.
+- [`823d360`](https://github.com/WorkofAditya/SciNET-Link/commit/823d360997449393a628cfd2630c7752cf63b842) Redesign help as a minimal full-screen guide; [`09a5c69`](https://github.com/WorkofAditya/SciNET-Link/commit/09a5c69cf30d76358da1e8b6d6959b0b71f00ee5) Add premium full-screen About screen; [`4ee89f9`](https://github.com/WorkofAditya/SciNET-Link/commit/4ee89f951bd6b3de937db2dca54e09048fa4cf5a) Open the About screen from the profile button; [`631f43d`](https://github.com/WorkofAditya/SciNET-Link/commit/631f43d73c4727117839ddaf9eb113f094f9a14b) Polish About screen resource links and layout: Replaced the help popup with a minimal full-screen guide while retaining its existing content. Added an About page with the app logo and version, the developer's GitHub profile, and direct links to Issues / Features, the license, and the changelog.
 
-- Polish the mesh help popup and add a profile placeholder: Replaced the stock alert dialog shell with a rounded dark panel that fits SciNET-Link’s interface, without changing the Markdown help guide. Added a matching circular person-icon button beside Help for future profile functionality.
+- [`4f2a9f3`](https://github.com/WorkofAditya/SciNET-Link/commit/4f2a9f3118cdbc34196d395d8124fa01f3344715) Polish the mesh help dialog; [`38bec4a`](https://github.com/WorkofAditya/SciNET-Link/commit/38bec4aaaae0002f45da4df15a9635d402b70451) Add matching profile placeholder beside mesh help: Replaced the stock alert dialog shell with a rounded dark panel that fits SciNET-Link’s interface, without changing the Markdown help guide. Added a matching circular person-icon button beside Help for future profile functionality.
 
-- Restore GitHub Actions debug APK artifacts: Added an Android CI workflow that builds the debug APK on pushes to `main` and `feature/**`, pull requests targeting `main`, and manual runs. The APK is uploaded as `SciNET-Link-debug-apk` and retained for 14 days.
+- [`5b73294`](https://github.com/WorkofAditya/SciNET-Link/commit/5b732940ada0dd13cad522b55a23c7818cb3274f) Restore GitHub Actions debug APK artifact uploads: Added an Android CI workflow that builds the debug APK on pushes to `main` and `feature/**`, pull requests targeting `main`, and manual runs. The APK is uploaded as `SciNET-Link-debug-apk` and retained for 14 days.
 
 - [`40082da`](https://github.com/WorkofAditya/SciNET-Link/commit/40082da23a331594cd906b3f7e6a3e0007f5848a), [`5f017fb`](https://github.com/WorkofAditya/SciNET-Link/commit/5f017fbc16e3176bf29be3c7c951123b3c9c9e2f), [`7f61557`](https://github.com/WorkofAditya/SciNET-Link/commit/7f6155714556d3a7bb98a9f866229eaef5b2e3cd), [`a521a74`](https://github.com/WorkofAditya/SciNET-Link/commit/a521a747a8bb319f40726c38313546580e79815a) Show folder ZIP creation progress: Reused the existing transfer progress row during folder scanning and ZIP creation, reporting processed source bytes and switching to normal file-transfer progress when the archive is ready.
 
@@ -19,7 +19,7 @@
 
 ### Changed
 
-- Simplified the developer section to show only "Adityasinh Sodha" and "@WorkofAditya", removing the visible GitHub URL while retaining the existing profile-card interaction.
+- [`6e0f0c4`](https://github.com/WorkofAditya/SciNET-Link/commit/6e0f0c42921867b7781089348018c88d55876b09) Update About screen and in-app changelog: Simplified the developer section to show only "Adityasinh Sodha" and "@WorkofAditya", removing the visible GitHub URL while retaining the existing profile-card interaction.
 
 - [`a60e6be`](https://github.com/WorkofAditya/SciNET-Link/commit/a60e6be44873d43372ea3a23db9fa4e062c2f3cd), [`933e104`](https://github.com/WorkofAditya/SciNET-Link/commit/933e1040fd59d3892d3f49da8e4e761c8cc959d1) Reduce mesh help button size: Reduced the circular help button from 36 dp to 20 dp.
 - [`0316a32`](https://github.com/WorkofAditya/SciNET-Link/commit/0316a3299901741b28783ef83d4f399867f24f73) Reposition mesh mode control and add help button: Moved the Mesh Transfer / Mesh Radio control to the upper-left and added a circular help button at the upper-right, using the same accent fill as the Show QR button.
