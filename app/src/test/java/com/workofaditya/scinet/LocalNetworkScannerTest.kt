@@ -24,6 +24,19 @@ class LocalNetworkScannerTest {
     }
 
     @Test
+    fun recognizesOnlyPeersOnTheLocalSubnet() {
+        val subnet = LocalIpv4Subnet(
+            localAddress = InetAddress.getByName("192.168.1.20") as java.net.Inet4Address,
+            prefixLength = 24,
+            network = null,
+            source = "test"
+        )
+
+        assertTrue(subnet.contains(InetAddress.getByName("192.168.1.88") as java.net.Inet4Address))
+        assertTrue(!subnet.contains(InetAddress.getByName("192.168.2.88") as java.net.Inet4Address))
+    }
+
+    @Test
     fun skipsSubnetsLargerThanTheBoundedScanLimit() {
         val subnet = LocalIpv4Subnet(
             localAddress = InetAddress.getByName("10.0.0.12") as java.net.Inet4Address,
