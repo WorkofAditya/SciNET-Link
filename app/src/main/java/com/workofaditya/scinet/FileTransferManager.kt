@@ -42,7 +42,8 @@ internal data class TransferUiItem(
     val mimeType: String,
     val isChatMessage: Boolean,
     val messageKind: String,
-    val isDrop: Boolean = false
+    val isDrop: Boolean = false,
+    val isFolderPreparation: Boolean = false
 )
 
 internal data class MessagePulse(
@@ -71,7 +72,7 @@ private class TransferRecord(
     val peerId: String,
     val peerName: String,
     val fileName: String,
-    val totalBytes: Long,
+    @Volatile var totalBytes: Long,
     val direction: String,
     val mimeType: String,
     val sourceUri: Uri? = null,
@@ -81,7 +82,8 @@ private class TransferRecord(
     @Volatile var status: String,
     val isChatMessage: Boolean = false,
     val messageKind: String = "file",
-    val isDrop: Boolean = false
+    val isDrop: Boolean = false,
+    val isFolderPreparation: Boolean = false
 ) {
     fun snapshot() = TransferUiItem(
         id, peerId, peerName, fileName, totalBytes,
@@ -91,7 +93,8 @@ private class TransferRecord(
         mimeType,
         isChatMessage,
         messageKind,
-        isDrop
+        isDrop,
+        isFolderPreparation
     )
 }
 
@@ -127,7 +130,7 @@ internal object FileTransferManager {
         }
         return records.values
             .map { synchronized(it) { it.snapshot() } }
-            .sortedBy { it.id }
+            .sortedWith(compareBy<TransferUiItem> { if (it.isFolderPreparation) 1 else 0 }.thenBy { it.id })
     }
 
     fun registerDrop(
@@ -184,6 +187,39 @@ internal object FileTransferManager {
 
     fun removeDrop(transferId: String) {
         records[transferId]?.takeIf { it.isDrop }?.let { records.remove(transferId, it) }
+    }
+
+    fun beginFolderPreparation(peerId: String, peerName: String, folderName: String): String {
+        val id = "archive-" + UUID.randomUUID().toString().replace("-", "")
+        records[id] = TransferRecord(
+            id = id,
+            peerId = peerId,
+            peerName = peerName,
+            fileName = safeFileName("$folderName.zip"),
+            totalBytes = 0L,
+            direction = "outgoing",
+            mimeType = "application/zip",
+            status = "scanning",
+            isFolderPreparation = true
+        )
+        return id
+    }
+
+    fun updateFolderPreparation(transferId: String, processedBytes: Long, totalBytes: Long) {
+        val record = records[transferId] ?: return
+        if (!record.isFolderPreparation) return
+        synchronized(record) {
+            if (record.status !in setOf("scanning", "preparing")) return
+            val safeProcessed = processedBytes.coerceAtLeast(0L)
+            record.totalBytes = maxOf(totalBytes.coerceAtLeast(0L), safeProcessed)
+            record.transferredBytes = safeProcessed
+            record.status = "preparing"
+        }
+    }
+
+    fun finishFolderPreparation(transferId: String) {
+        val record = records[transferId] ?: return
+        if (record.isFolderPreparation) records.remove(transferId, record)
     }
 
     fun messagePulses(): List<MessagePulse> {

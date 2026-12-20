@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -246,6 +247,7 @@ private fun MeshGraphScreen(
     var dropSession by remember { mutableStateOf<SciNETDropSession?>(null) }
     var dropQrVisible by remember { mutableStateOf(false) }
     var meshHelpVisible by remember { mutableStateOf(false) }
+    var aboutVisible by remember { mutableStateOf(false) }
     var apkShareSession by remember { mutableStateOf<ApkShareSession?>(null) }
     var selectedPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var activeConversation by remember { mutableStateOf<PeerConnectionInfo?>(null) }
@@ -440,11 +442,24 @@ private fun MeshGraphScreen(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
+            val preparationId = FileTransferManager.beginFolderPreparation(
+                target.id,
+                target.name,
+                FolderArchive.folderName(context, treeUri)
+            )
+            transfers = FileTransferManager.items()
             coroutineScope.launch {
                 runCatching {
                     val archiveUri = withContext(Dispatchers.IO) {
-                        FolderArchive.create(context, treeUri)
+                        FolderArchive.create(context, treeUri) { processedBytes, totalBytes ->
+                            FileTransferManager.updateFolderPreparation(
+                                preparationId,
+                                processedBytes,
+                                totalBytes
+                            )
+                        }
                     }
+                    FileTransferManager.finishFolderPreparation(preparationId)
                     val sent = withContext(Dispatchers.IO) {
                         FileTransferManager.beginOutgoing(
                             context = context,
@@ -457,6 +472,7 @@ private fun MeshGraphScreen(
                     }
                     if (!sent) throw IllegalStateException("The folder could not be sent")
                 }.onFailure {
+                    FileTransferManager.finishFolderPreparation(preparationId)
                     Toast.makeText(context, "Folder sharing failed: ${it.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
                 }
             }
@@ -647,23 +663,49 @@ private fun MeshGraphScreen(
                 style = MaterialTheme.typography.labelLarge
             )
 
-            Surface(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clickable { meshHelpVisible = true },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = Color.Black
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clickable { meshHelpVisible = true },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = Color.Black
                 ) {
-                    Text(
-                        "?",
-                        color = Color.Black,
-                        fontSize = 14.sp
-                    )
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "?",
+                            color = Color.Black,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clickable { aboutVisible = true },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = Color.Black
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Person,
+                            contentDescription = "Profile",
+                            tint = Color.Black,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
         }
@@ -829,6 +871,10 @@ private fun MeshGraphScreen(
 
     if (meshHelpVisible) {
         MeshHelpDialog(onDismiss = { meshHelpVisible = false })
+    }
+
+    if (aboutVisible) {
+        AboutScreen(onDismiss = { aboutVisible = false })
     }
 
     if (pairingQrVisible) {
@@ -1134,7 +1180,15 @@ private fun TransferRow(
         item.transferredBytes.toFloat() / item.totalBytes.toFloat()
     } else if (item.status == "completed") 1f else 0f
     val terminal = item.status in setOf("completed", "cancelled", "rejected", "failed")
+    val indeterminateProgress = item.isFolderPreparation &&
+        (item.status == "scanning" || item.totalBytes == 0L)
     val statusLabel = when (item.status) {
+        "scanning" -> "Scanning folder"
+        "preparing" -> if (item.totalBytes > 0L) {
+            "ZIP · ${formatBytes(item.transferredBytes)} / ${formatBytes(item.totalBytes)}"
+        } else {
+            "Creating ZIP"
+        }
         "offering" -> "Waiting"
         "paused" -> "Paused"
         "verifying" -> "Saving"
@@ -1166,12 +1220,20 @@ private fun TransferRow(
                     style = MaterialTheme.typography.labelMedium
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LinearProgressIndicator(
-                        progress = { progress.coerceIn(0f, 1f) },
-                        modifier = Modifier.weight(1f).height(3.dp),
-                        color = PeerNodeColor,
-                        trackColor = InactiveLinkColor
-                    )
+                    if (indeterminateProgress) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.weight(1f).height(3.dp),
+                            color = PeerNodeColor,
+                            trackColor = InactiveLinkColor
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { progress.coerceIn(0f, 1f) },
+                            modifier = Modifier.weight(1f).height(3.dp),
+                            color = PeerNodeColor,
+                            trackColor = InactiveLinkColor
+                        )
+                    }
                     Text(
                         statusLabel,
                         color = LabelColor,
@@ -1180,7 +1242,7 @@ private fun TransferRow(
                     )
                 }
             }
-            if (!terminal && item.status != "offering" && item.status != "verifying" && !item.isDrop) {
+            if (!item.isFolderPreparation && !terminal && item.status != "offering" && item.status != "verifying" && !item.isDrop) {
                 IconButton(onClick = onPauseResume, modifier = Modifier.size(34.dp)) {
                     Icon(
                         imageVector = if (item.status == "paused") Icons.Default.PlayArrow else Icons.Default.Pause,
@@ -1190,13 +1252,15 @@ private fun TransferRow(
                     )
                 }
             }
-            IconButton(onClick = onCancel, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = if (terminal) "Dismiss transfer" else "Cancel transfer",
-                    tint = LabelColor,
-                    modifier = Modifier.size(18.dp)
-                )
+            if (!item.isFolderPreparation) {
+                IconButton(onClick = onCancel, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = if (terminal) "Dismiss transfer" else "Cancel transfer",
+                        tint = LabelColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }
