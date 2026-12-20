@@ -19,7 +19,6 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.ext.SdkExtensions
-import android.util.Log
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -1850,10 +1849,7 @@ class PeerNetworkService : Service() {
                     }
 
                     override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
-                        Log.w(
-                            NETWORK_LOG_TAG,
-                            "Service-info callback failed for ${service.serviceName}: $errorCode; using compatibility resolver"
-                        )
+                        NetworkLogStore.w("Service-info callback failed for ${service.serviceName}: $errorCode; using compatibility resolver")
                         modernListener = null
                         startLegacyResolution()
                     }
@@ -1872,10 +1868,7 @@ class PeerNetworkService : Service() {
                 startLegacyResolution()
             }
         } catch (error: Exception) {
-            Log.w(
-                NETWORK_LOG_TAG,
-                "Could not register live service info for ${service.serviceName}: ${error.message}; using compatibility resolver"
-            )
+            NetworkLogStore.w("Could not register live service info for ${service.serviceName}: ${error.message}; using compatibility resolver", error)
             val listener = modernListener
             modernListener = null
             if (listener != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
