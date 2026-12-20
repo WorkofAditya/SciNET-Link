@@ -200,7 +200,7 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Beyond the noise of networks, connection finds its own way.",
+                                text = "Beyond the noise of networks,\nconnection finds its own way.",
                                 color = AboutSecondaryText,
                                 fontSize = 13.sp,
                                 lineHeight = 18.sp,
