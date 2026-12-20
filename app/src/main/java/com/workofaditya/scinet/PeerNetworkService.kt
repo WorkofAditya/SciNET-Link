@@ -1794,6 +1794,11 @@ class PeerNetworkService : Service() {
                         handleResolvedInfo(serviceInfo)
                     }
 
+                    override fun onServiceLost() {
+                        Log.w(NETWORK_LOG_TAG, "mDNS service was lost while resolving ${service.serviceName}")
+                        finishResolution(retry = true)
+                    }
+
                     override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
                         Log.w(
                             NETWORK_LOG_TAG,
