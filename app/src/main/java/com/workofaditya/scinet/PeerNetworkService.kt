@@ -1550,6 +1550,11 @@ class PeerNetworkService : Service() {
         if (existing?.transport == "qr" && connectionJobs[id]?.isActive == true) return
 
         val now = System.currentTimeMillis()
+        val matchingSubnet = if (network == null) {
+            LocalNetworkScanner.subnetForPeer(
+                getSystemService(ConnectivityManager::class.java), host
+            )
+        } else null
         val endpoint = PeerEndpoint(
             id = id,
             name = name.ifBlank { "SciNET device" }.take(80),
@@ -1558,12 +1563,8 @@ class PeerNetworkService : Service() {
             port = port,
             serviceName = serviceName,
             resolvedAt = now,
-            network = network,
-            localAddress = localAddress ?: if (network == null) {
-                LocalNetworkScanner.localAddressForPeer(
-                    getSystemService(ConnectivityManager::class.java), host
-                )
-            } else null
+            network = network ?: matchingSubnet?.network,
+            localAddress = localAddress ?: matchingSubnet?.localAddress
         )
         endpoints[id] = endpoint
         sessionRegistry.markDiscovered(id)
