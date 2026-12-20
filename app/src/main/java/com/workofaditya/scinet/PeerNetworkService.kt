@@ -1664,14 +1664,24 @@ class PeerNetworkService : Service() {
             scope.launch { resolveNextService() }
             return
         }
+
         val finished = AtomicBoolean(false)
+        val legacyStarted = AtomicBoolean(false)
+        var modernListener: NsdManager.ServiceInfoCallback? = null
         lateinit var timeoutJob: kotlinx.coroutines.Job
 
         fun finishResolution(retry: Boolean) {
             if (!finished.compareAndSet(false, true)) return
             timeoutJob.cancel()
-            if (generation != resolutionGeneration.get()) return
 
+            modernListener?.let { listener ->
+                modernListener = null
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    runCatching { nsdManager.unregisterServiceInfoCallback(listener) }
+                }
+            }
+
+            if (generation != resolutionGeneration.get()) return
             if (serviceGenerations[service.serviceName] == serviceGeneration) {
                 queuedServiceNames.remove(service.serviceName)
             }
@@ -1682,83 +1692,132 @@ class PeerNetworkService : Service() {
             resolveNextService()
         }
 
+        fun handleResolvedInfo(info: NsdServiceInfo) {
+            if (finished.get() || generation != resolutionGeneration.get()) return
+            if (serviceGenerations[service.serviceName] != serviceGeneration) {
+                finishResolution(retry = false)
+                return
+            }
+
+            var retry = false
+            try {
+                val id = info.attributes["id"]?.toString(Charsets.UTF_8).orEmpty()
+                val version = info.attributes["protocol"]?.toString(Charsets.UTF_8)?.toIntOrNull()
+                if (id.isBlank() || id == deviceId || version != PEER_PROTOCOL_VERSION ||
+                    info.port !in 1..65535
+                ) {
+                    resolutionAttempts.remove(service.serviceName)
+                    return
+                }
+
+                // Prefer the complete address list. Some OEM NSD implementations still
+                // populate only the legacy host field, so retain it as a fallback.
+                val addresses = buildList {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        addAll(info.hostAddresses)
+                    }
+                    info.host?.let(::add)
+                }.distinct()
+                val host = addresses
+                    .filterIsInstance<Inet4Address>()
+                    .firstOrNull { it.isSiteLocalAddress && !it.isLoopbackAddress }
+                    ?.hostAddress
+                    .orEmpty()
+                if (host.isBlank()) {
+                    Log.w(NETWORK_LOG_TAG, "mDNS resolved ${service.serviceName} without a private IPv4 address")
+                    retry = true
+                    return
+                }
+
+                val peerNetwork = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    info.network
+                } else {
+                    null
+                }
+                rememberDiscoveredPeer(
+                    id = id,
+                    name = info.attributes["name"]?.toString(Charsets.UTF_8).orEmpty()
+                        .ifBlank { info.serviceName },
+                    platform = info.attributes["platform"]?.toString(Charsets.UTF_8).orEmpty()
+                        .ifBlank { "unknown" },
+                    host = host,
+                    port = info.port,
+                    serviceName = service.serviceName,
+                    network = peerNetwork,
+                    source = "mDNS"
+                )
+                resolutionAttempts.remove(service.serviceName)
+            } finally {
+                finishResolution(retry = retry)
+            }
+        }
+
+        val legacyListener = object : NsdManager.ResolveListener {
+            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                Log.w(NETWORK_LOG_TAG, "Legacy mDNS resolution failed for ${service.serviceName}: $errorCode")
+                finishResolution(retry = true)
+            }
+
+            override fun onServiceResolved(info: NsdServiceInfo) {
+                handleResolvedInfo(info)
+            }
+        }
+
+        fun startLegacyResolution() {
+            if (finished.get() || !legacyStarted.compareAndSet(false, true)) return
+            try {
+                nsdManager.resolveService(service, legacyListener)
+            } catch (error: Exception) {
+                Log.w(NETWORK_LOG_TAG, "Could not start legacy mDNS resolution for ${service.serviceName}: ${error.message}")
+                finishResolution(retry = true)
+            }
+        }
+
         timeoutJob = scope.launch {
             delay(NSD_RESOLUTION_TIMEOUT_MS)
             finishResolution(retry = true)
         }
 
         try {
-            nsdManager.resolveService(service, object : NsdManager.ResolveListener {
-                override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
-                    Log.w(NETWORK_LOG_TAG, "mDNS resolution failed for ${service.serviceName}: $errorCode")
-                    finishResolution(retry = true)
-                }
-
-                override fun onServiceResolved(info: NsdServiceInfo) {
-                    if (finished.get() || generation != resolutionGeneration.get()) return
-                    if (serviceGenerations[service.serviceName] != serviceGeneration) {
-                        finishResolution(retry = false)
-                        return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val listener = object : NsdManager.ServiceInfoCallback {
+                    override fun onServiceUpdated(serviceInfo: NsdServiceInfo) {
+                        handleResolvedInfo(serviceInfo)
                     }
-                    var retry = false
-                    try {
-                        val id = info.attributes["id"]?.toString(Charsets.UTF_8).orEmpty()
-                        val version = info.attributes["protocol"]?.toString(Charsets.UTF_8)?.toIntOrNull()
-                        if (id.isBlank() || id == deviceId || version != PEER_PROTOCOL_VERSION ||
-                            info.port !in 1..65535
-                        ) {
-                            resolutionAttempts.remove(service.serviceName)
-                            return
-                        }
 
-                        // Android 14+ exposes all resolved addresses. Prefer IPv4
-                        // whenever available; older Android versions fall back to host.
-                        val addresses = buildList {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                                addAll(info.hostAddresses)
-                            }
-                            // Retain the legacy single-host result as a fallback for
-                            // OEM NSD implementations that return an empty address list.
-                            info.host?.let(::add)
-                        }.distinct()
-                        // This server is currently bound to 0.0.0.0, so dial
-                        // the IPv4 result even when Android also reports IPv6.
-                        val host = addresses
-                            .filterIsInstance<Inet4Address>()
-                            .firstOrNull { it.isSiteLocalAddress && !it.isLoopbackAddress }
-                            ?.hostAddress
-                            .orEmpty()
-                        if (host.isBlank()) {
-                            Log.w(NETWORK_LOG_TAG, "mDNS resolved ${service.serviceName} without a private IPv4 address")
-                            retry = true
-                            return
-                        }
-
-                        val peerNetwork = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            info.network
-                        } else {
-                            null
-                        }
-                        rememberDiscoveredPeer(
-                            id = id,
-                            name = info.attributes["name"]?.toString(Charsets.UTF_8).orEmpty()
-                                .ifBlank { info.serviceName },
-                            platform = info.attributes["platform"]?.toString(Charsets.UTF_8).orEmpty()
-                                .ifBlank { "unknown" },
-                            host = host,
-                            port = info.port,
-                            serviceName = service.serviceName,
-                            network = peerNetwork,
-                            source = "mDNS"
+                    override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
+                        Log.w(
+                            NETWORK_LOG_TAG,
+                            "Service-info callback failed for ${service.serviceName}: $errorCode; using compatibility resolver"
                         )
-                        resolutionAttempts.remove(service.serviceName)
-                    } finally {
-                        finishResolution(retry = retry)
+                        modernListener = null
+                        startLegacyResolution()
+                    }
+
+                    override fun onServiceInfoCallbackUnregistered() {
+                        if (!finished.get()) finishResolution(retry = true)
                     }
                 }
-            })
-        } catch (_: Exception) {
-            finishResolution(retry = true)
+                modernListener = listener
+                nsdManager.registerServiceInfoCallback(
+                    service,
+                    Executor { command -> scope.launch { command.run() } },
+                    listener
+                )
+            } else {
+                startLegacyResolution()
+            }
+        } catch (error: Exception) {
+            Log.w(
+                NETWORK_LOG_TAG,
+                "Could not register live service info for ${service.serviceName}: ${error.message}; using compatibility resolver"
+            )
+            val listener = modernListener
+            modernListener = null
+            if (listener != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                runCatching { nsdManager.unregisterServiceInfoCallback(listener) }
+            }
+            startLegacyResolution()
         }
     }
 
