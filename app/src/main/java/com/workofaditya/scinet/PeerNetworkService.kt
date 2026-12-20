@@ -12,6 +12,7 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
@@ -460,8 +461,7 @@ class PeerNetworkService : Service() {
     private var peerReconciliationJob: kotlinx.coroutines.Job? = null
     private var serverRetryJob: kotlinx.coroutines.Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
-    private var observedNetwork: Network? = null
-    private var observedLinkAddresses: String = ""
+    private val observedLanNetworks = ConcurrentHashMap<Network, String>()
 
     private lateinit var nsdManager: NsdManager
     private var registrationListener: NsdManager.RegistrationListener? = null
@@ -1425,58 +1425,65 @@ class PeerNetworkService : Service() {
         if (networkCallback != null) return
 
         val manager = getSystemService(ConnectivityManager::class.java)
-        observedNetwork = manager.activeNetwork
-        observedLinkAddresses = manager.getLinkProperties(observedNetwork)
-            ?.linkAddresses
-            ?.joinToString("|") { it.toString() }
-            .orEmpty()
+
+        fun isLanNetwork(network: Network): Boolean {
+            val capabilities = manager.getNetworkCapabilities(network) ?: return false
+            return capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+        }
+
+        fun addressesFor(network: Network): String =
+            manager.getLinkProperties(network)
+                ?.linkAddresses
+                ?.joinToString("|") { it.toString() }
+                .orEmpty()
+
+        // Seed the map before registering so the initial callbacks do not look
+        // like network changes and tear down an otherwise healthy connection.
+        manager.allNetworks.filter(::isLanNetwork).forEach { network ->
+            observedLanNetworks[network] = addressesFor(network)
+        }
+
+        val request = NetworkRequest.Builder()
+            .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+            .addTransportType(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+            .build()
+
+        fun refreshAfterLanChange(reason: String) {
+            Log.i(NETWORK_LOG_TAG, "LAN network changed: $reason")
+            if (httpServer != null) {
+                closePeerConnectionsForNetworkChange()
+                scheduleNsdRecovery(reRegister = true)
+            }
+        }
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                Log.i(NETWORK_LOG_TAG, "Network available: $network")
-                val previous = observedNetwork
-                observedNetwork = network
-                observedLinkAddresses = manager.getLinkProperties(network)
-                    ?.linkAddresses
-                    ?.joinToString("|") { it.toString() }
-                    .orEmpty()
-
-                if (previous != network && httpServer != null) {
-                    // Existing sockets belong to the old network. Drop outgoing
-                    // sockets and let fresh NSD results supply the new addresses.
-                    closePeerConnectionsForNetworkChange()
-                    scheduleNsdRecovery(reRegister = true)
-                }
+                val previous = observedLanNetworks.put(network, addressesFor(network))
+                Log.i(NETWORK_LOG_TAG, "LAN network available: $network")
+                if (previous == null) refreshAfterLanChange("available $network")
             }
 
             override fun onLost(network: Network) {
-                Log.w(NETWORK_LOG_TAG, "Network lost: $network")
-                if (observedNetwork == network) {
-                    observedNetwork = null
-                    observedLinkAddresses = ""
-                    // The active default network is gone. Discard routes tied to
-                    // it and rebuild discovery when Android supplies the next one.
-                    closePeerConnectionsForNetworkChange()
-                    scheduleNsdRecovery(reRegister = true)
-                }
+                val previous = observedLanNetworks.remove(network)
+                Log.w(NETWORK_LOG_TAG, "LAN network lost: $network")
+                if (previous != null) refreshAfterLanChange("lost $network")
             }
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                 val nextAddresses = linkProperties.linkAddresses.joinToString("|") { it.toString() }
-                val changed = observedNetwork == network &&
-                    observedLinkAddresses != nextAddresses
-                observedLinkAddresses = nextAddresses
-
-                if (changed && httpServer != null) {
-                    closePeerConnectionsForNetworkChange()
-                    scheduleNsdRecovery(reRegister = true)
+                val previous = observedLanNetworks.put(network, nextAddresses)
+                if (previous != null && previous != nextAddresses) {
+                    refreshAfterLanChange("address changed on $network")
                 }
             }
         }
 
         runCatching {
-            manager.registerDefaultNetworkCallback(callback)
+            manager.registerNetworkCallback(request, callback)
             networkCallback = callback
+        }.onFailure { error ->
+            Log.e(NETWORK_LOG_TAG, "Could not monitor Wi-Fi/Ethernet networks: ${error.message}", error)
         }
     }
 
@@ -2081,6 +2088,7 @@ class PeerNetworkService : Service() {
             runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback) }
         }
         networkCallback = null
+        observedLanNetworks.clear()
         stopServiceDiscovery()
         stopNsdRegistration()
         resolutionGeneration.incrementAndGet()
