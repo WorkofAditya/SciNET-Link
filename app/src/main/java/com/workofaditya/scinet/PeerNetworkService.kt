@@ -563,6 +563,7 @@ class PeerNetworkService : Service() {
         onResult: (Boolean, String) -> Unit
     ) {
         scope.launch {
+            NetworkLogStore.i("Probing QR peer at $hostAddress:${code.port}: expectedId=${code.deviceId}, session=${code.sessionId}, network=$network")
             val probeClient = network?.let {
                 httpClient.newBuilder().socketFactory(it.socketFactory).build()
             } ?: httpClient
@@ -577,6 +578,7 @@ class PeerNetworkService : Service() {
                 }
             }.getOrNull()
 
+            if (info == null) NetworkLogStore.w("QR peer-info probe failed at $hostAddress:${code.port}; no valid HTTP response received")
             val peerId = info?.optString("deviceId").orEmpty()
             val peerName = info?.optString("deviceName")?.ifBlank { "SciNET device" }
                 ?: "SciNET device"
@@ -585,11 +587,13 @@ class PeerNetworkService : Service() {
                 info.optInt("protocolVersion", -1) != PEER_PROTOCOL_VERSION ||
                 peerPort !in 1..65535
             ) {
+                NetworkLogStore.e("QR peer identity/protocol validation failed at $hostAddress: expected=${code.deviceId}, actual=$peerId, protocol=${info?.optInt("protocolVersion", -1)}, port=$peerPort")
                 onResult(false, "No matching SciNET device answered at $hostAddress.")
                 return@launch
             }
 
             if (PeerNetworkState.peers[peerId]?.optBoolean("connected") == true) {
+                NetworkLogStore.i("QR peer $peerId is already connected; reusing the active connection")
                 onResult(true, peerName)
                 return@launch
             }
@@ -623,8 +627,10 @@ class PeerNetworkService : Service() {
             } == true
 
             if (connected) {
+                NetworkLogStore.i("QR WebSocket handshake completed for $peerName ($peerId)")
                 onResult(true, peerName)
             } else {
+                NetworkLogStore.e("QR WebSocket handshake timed out for $peerName ($peerId) at $hostAddress")
                 if (endpoints[peerId] === endpoint) endpoints.remove(peerId, endpoint)
                 connectionJobs.remove(peerId)?.cancel()
                 sockets.remove(peerId)?.cancel()
@@ -864,6 +870,7 @@ class PeerNetworkService : Service() {
                         }
 
                         val firstFrame = withTimeoutOrNull(8.seconds) { incoming.receive() }
+                        if (firstFrame == null) NetworkLogStore.w("Inbound WebSocket from $remoteAddress timed out waiting for peer hello")
                         val helloText = (firstFrame as? Frame.Text)?.readText()
                         val hello = runCatching { JSONObject(helloText ?: "") }.getOrNull()
                         val remoteId = hello?.optString("deviceId").orEmpty()
@@ -1225,7 +1232,8 @@ class PeerNetworkService : Service() {
         registrationListener = listener
         try {
             nsdManager.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, listener)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            NetworkLogStore.e("Could not register mDNS peer service: ${error.message}", error)
             if (registrationListener === listener) registrationListener = null
             scheduleNsdRecovery(reRegister = true)
         }
@@ -1389,11 +1397,13 @@ class PeerNetworkService : Service() {
 
     private fun scheduleNsdRecovery(reRegister: Boolean = false) {
         if (reRegister) nsdReregisterRequested.set(true)
+        NetworkLogStore.w("Scheduling NSD recovery: reRegister=$reRegister")
         if (!scope.isActive || !nsdRecoveryScheduled.compareAndSet(false, true)) return
 
         scope.launch {
             delay(1800L)
             val shouldReregister = nsdReregisterRequested.getAndSet(false)
+            NetworkLogStore.i("Running NSD recovery: fullReRegistration=$shouldReregister")
             if (shouldReregister) {
                 stopServiceDiscovery()
                 stopNsdRegistration()
@@ -1431,6 +1441,7 @@ class PeerNetworkService : Service() {
     }
 
     private fun closePeerConnectionsForNetworkChange() {
+        NetworkLogStore.w("Closing peer connections for LAN change: endpoints=${endpoints.size}, sockets=${sockets.size}, connected=${PeerNetworkState.peers.size}")
         resolutionGeneration.incrementAndGet()
         serviceResolutionQueue.clear()
         queuedServiceNames.clear()
