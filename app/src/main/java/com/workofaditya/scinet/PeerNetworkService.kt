@@ -573,9 +573,15 @@ class PeerNetworkService : Service() {
                     .get()
                     .build()
                 probeClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) null
-                    else response.body?.string()?.let(::JSONObject)
+                    if (!response.isSuccessful) {
+                        NetworkLogStore.e("QR peer-info request to $hostAddress:${code.port} returned HTTP ${response.code}")
+                        null
+                    } else {
+                        response.body?.string()?.let(::JSONObject)
+                    }
                 }
+            }.onFailure {
+                NetworkLogStore.e("QR peer-info request to $hostAddress:${code.port} failed: ${it.message}", it)
             }.getOrNull()
 
             if (info == null) NetworkLogStore.w("QR peer-info probe failed at $hostAddress:${code.port}; no valid HTTP response received")
