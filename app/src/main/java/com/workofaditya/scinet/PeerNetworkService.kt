@@ -859,6 +859,7 @@ class PeerNetworkService : Service() {
                     webSocket("/ws/peer") {
                         val remoteAddress = call.request.local.remoteHost
                         if (!isPrivateLanAddress(remoteAddress)) {
+                            NetworkLogStore.w("Rejected inbound peer socket from non-private address $remoteAddress")
                             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "SciNET peers must use a private local network"))
                             return@webSocket
                         }
@@ -877,6 +878,7 @@ class PeerNetworkService : Service() {
                         val qrPairingAccepted = remoteTransport == "qr" &&
                             pairingSession.isNotBlank() &&
                             activePairingSessions[pairingSession]?.let { it > now } == true
+                        NetworkLogStore.i("Inbound peer hello from $remoteAddress: id=$remoteId, name=$remoteName, platform=$remotePlatform, version=$version, transport=$remoteTransport, qrAuthorized=$qrPairingAccepted")
 
                         if (hello?.optString("type") != "hello" ||
                             remoteId.isBlank() || remoteId.length > 64 ||
@@ -884,12 +886,14 @@ class PeerNetworkService : Service() {
                             version != PEER_PROTOCOL_VERSION ||
                             (remoteTransport == "qr" && !qrPairingAccepted)
                         ) {
+                            NetworkLogStore.w("Rejected inbound hello from $remoteAddress: type=${hello?.optString("type")}, id=$remoteId, version=$version, transport=$remoteTransport, qrAuthorized=$qrPairingAccepted")
                             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Invalid SciNET peer hello"))
                             return@webSocket
                         }
 
                         val advertisedPort = hello.optInt("port", PEER_PORT)
                         if (advertisedPort !in 1..65535) {
+                            NetworkLogStore.w("Rejected inbound peer $remoteId with invalid advertised port $advertisedPort")
                             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Invalid peer port"))
                             return@webSocket
                         }
@@ -898,6 +902,7 @@ class PeerNetworkService : Service() {
                             // The remote ID is higher. This side owns the dial, so
                             // reject the reverse socket and use its address as a
                             // fallback endpoint if NSD has not resolved it yet.
+                            NetworkLogStore.i("Inbound socket from $remoteId is the non-canonical direction here; this device will initiate the outbound connection")
                             val endpoint = PeerEndpoint(
                                 id = remoteId,
                                 name = remoteName.ifBlank { "SciNET device" }.take(80),
@@ -923,6 +928,7 @@ class PeerNetworkService : Service() {
                         }
 
                         if (PeerNetworkState.peers[remoteId]?.optBoolean("connected") == true) {
+                            NetworkLogStore.d("Ignored duplicate inbound socket from already-connected peer $remoteId ($remoteAddress)")
                             close(CloseReason(CloseReason.Codes.NORMAL, "Peer is already connected"))
                             return@webSocket
                         }
@@ -933,6 +939,7 @@ class PeerNetworkService : Service() {
                         sockets.remove(remoteId)?.cancel()
                         val session = sessionRegistry.takeOver(remoteId, PeerSessionRegistry.Direction.INBOUND)
                         if (session == null) {
+                            NetworkLogStore.w("Inbound session for $remoteId rejected: another session owns the peer slot")
                             close(CloseReason(CloseReason.Codes.NORMAL, "Peer session already owned"))
                             return@webSocket
                         }
@@ -971,6 +978,7 @@ class PeerNetworkService : Service() {
                             peerRecord = record
 
                             if (!sessionRegistry.markConnected(session)) {
+                                NetworkLogStore.w("Inbound peer $remoteId handshake completed but session ownership changed before activation")
                                 close(CloseReason(CloseReason.Codes.NORMAL, "Peer session ownership changed"))
                                 return@webSocket
                             }
@@ -982,6 +990,7 @@ class PeerNetworkService : Service() {
                             inboundSessionClosers[remoteId] = closeCurrentSession
 
                             PeerNetworkState.peers[remoteId] = record
+                            NetworkLogStore.i("Inbound peer connected: $remoteName ($remoteId) at $remoteAddress:$advertisedPort; transport=$remoteTransport, radio=$remoteSupportsRadio, highQualityRadio=$remoteSupportsHighQualityRadio")
                             if (qrPairingAccepted) {
                                 val pairingState = PairingStatus.state.value
                                 PairingStatus.update(
@@ -1054,6 +1063,7 @@ class PeerNetworkService : Service() {
                                     delay(5.seconds)
                                     val now = System.currentTimeMillis()
                                     if (now - lastPeerActivityAt.get() > PEER_HEARTBEAT_TIMEOUT_MS) {
+                                        NetworkLogStore.w("Inbound peer $remoteId heartbeat timed out after ${now - lastPeerActivityAt.get()}ms")
                                         this@webSocket.close(
                                             CloseReason(CloseReason.Codes.GOING_AWAY, "Peer heartbeat timed out")
                                         )
@@ -1067,6 +1077,7 @@ class PeerNetworkService : Service() {
                                             .toString()
                                     ).isSuccess
                                     if (!sent) {
+                                        NetworkLogStore.e("Inbound peer $remoteId send queue is full; closing session")
                                         this@webSocket.close(
                                             CloseReason(CloseReason.Codes.INTERNAL_ERROR, "Peer send queue is full")
                                         )
@@ -1140,6 +1151,7 @@ class PeerNetworkService : Service() {
                                 )
                             }
                             if (removed) {
+                                NetworkLogStore.w("Inbound peer disconnected: $remoteId at $remoteAddress; active transport=$remoteTransport")
                                 RadioManager.onPeerDisconnected(remoteId)
                                 PeerNetworkState.knownPeers[remoteId]
                                     ?.put("connected", false)
@@ -1635,6 +1647,8 @@ class PeerNetworkService : Service() {
                     .build()
                 val limiter = Semaphore(32)
                 val hosts = subnet.peerAddresses().toList()
+                val foundPeers = java.util.concurrent.atomic.AtomicInteger(0)
+                NetworkLogStore.i("Fallback scan: interface=${subnet.source}, local=${subnet.localAddress.hostAddress}/${subnet.prefixLength}, candidates=${hosts.size}, network=${subnet.network ?: "interface-bound"}")
                 coroutineScope {
                     hosts.map { address ->
                         async {
@@ -1656,7 +1670,11 @@ class PeerNetworkService : Service() {
                                 if (peerId.isBlank() || peerId == deviceId ||
                                     info.optInt("protocolVersion", -1) != PEER_PROTOCOL_VERSION ||
                                     port !in 1..65535
-                                ) return@withPermit
+                                ) {
+                                    NetworkLogStore.w("Rejected peer-info response at $host: id=$peerId, protocol=${info.optInt("protocolVersion", -1)}, port=$port")
+                                    return@withPermit
+                                }
+                                foundPeers.incrementAndGet()
 
                                 rememberDiscoveredPeer(
                                     id = peerId,
@@ -1673,6 +1691,7 @@ class PeerNetworkService : Service() {
                         }
                     }.awaitAll()
                 }
+                NetworkLogStore.i("Fallback scan complete for ${subnet.localAddress.hostAddress}/${subnet.prefixLength}: ${hosts.size} addresses checked, ${foundPeers.get()} SciNET peer(s) found")
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -1870,14 +1889,27 @@ class PeerNetworkService : Service() {
     private fun startPeerConnection(peer: PeerEndpoint) {
         // LAN discovery has one deterministic dialer. An explicit QR scan is
         // the exception: the person scanning is the one who starts that socket.
-        if (peer.transport == "lan" && !PeerSessionRegistry.shouldInitiate(deviceId, peer.id)) return
-        if (PeerNetworkState.peers[peer.id]?.optBoolean("connected") == true) return
-        if (connectionJobs[peer.id]?.isActive == true) return
+        if (peer.transport == "lan" && !PeerSessionRegistry.shouldInitiate(deviceId, peer.id)) {
+            NetworkLogStore.d("Not dialing ${peer.id}: deterministic peer-ID arbitration assigns the outbound dial to the other device (local=$deviceId)")
+            return
+        }
+        if (PeerNetworkState.peers[peer.id]?.optBoolean("connected") == true) {
+            NetworkLogStore.d("Not dialing ${peer.id}: peer is already connected")
+            return
+        }
+        if (connectionJobs[peer.id]?.isActive == true) {
+            NetworkLogStore.d("Not dialing ${peer.id}: an outbound connection job is already active")
+            return
+        }
         val session = if (peer.transport == "qr") {
             sessionRegistry.takeOver(peer.id, PeerSessionRegistry.Direction.OUTBOUND)
         } else {
             sessionRegistry.claim(peer.id, PeerSessionRegistry.Direction.OUTBOUND)
-        } ?: return
+        } ?: run {
+            NetworkLogStore.d("Not dialing ${peer.id}: session registry denied a new outbound session")
+            return
+        }
+        NetworkLogStore.i("Starting ${peer.transport} outbound connection to ${peer.name} (${peer.id}) at ${peer.host}:${peer.port}; local=$deviceId, network=${peer.network ?: "interface-bound=${peer.localAddress}"}, service=${peer.serviceName}")
 
         lateinit var connectionJob: kotlinx.coroutines.Job
         connectionJob = scope.launch(start = CoroutineStart.LAZY) {
@@ -1934,7 +1966,9 @@ class PeerNetworkService : Service() {
                 }
                 val socket = transportClient.newWebSocket(request, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
+                        NetworkLogStore.i("WebSocket opened to ${peer.id} at ${currentPeer.host}:${currentPeer.port}; HTTP=${response.code}; sending peer hello")
                         if (!sessionRegistry.isCurrent(session)) {
+                            NetworkLogStore.w("WebSocket to ${peer.id} opened after its session token became stale; cancelling")
                             opened.complete(false)
                             webSocket.cancel()
                             return
@@ -1968,6 +2002,7 @@ class PeerNetworkService : Service() {
                                 message.optString("deviceId") != peer.id ||
                                 message.optInt("protocolVersion", -1) != PEER_PROTOCOL_VERSION)
                         ) {
+                            NetworkLogStore.e("Invalid first response from ${peer.id}: type=$messageType, responseId=${message.optString("deviceId")}, responseProtocol=${message.optInt("protocolVersion", -1)}")
                             opened.complete(false)
                             webSocket.close(1008, "Expected matching peer welcome")
                             return
@@ -1988,6 +2023,7 @@ class PeerNetworkService : Service() {
                                 if (message.optString("deviceId") != peer.id ||
                                     message.optInt("protocolVersion", -1) != PEER_PROTOCOL_VERSION
                                 ) {
+                                    NetworkLogStore.e("Peer welcome identity/protocol mismatch for expected=${peer.id}, actual=${message.optString("deviceId")}, protocol=${message.optInt("protocolVersion", -1)}")
                                     webSocket.close(1008, "Peer identity or protocol mismatch")
                                     return
                                 }
@@ -2013,11 +2049,13 @@ class PeerNetworkService : Service() {
                                 connectionRecord = record
                                 lastHeartbeatAckAt.set(System.currentTimeMillis())
                                 if (!sessionRegistry.markConnected(session)) {
+                                    NetworkLogStore.w("Outbound handshake to ${peer.id} completed but session ownership changed; cancelling")
                                     webSocket.cancel()
                                     opened.complete(false)
                                     return
                                 }
                                 PeerNetworkState.peers[peer.id] = record
+                                NetworkLogStore.i("Outbound peer connected: ${message.optString("deviceName", currentPeer.name)} (${peer.id}) at ${currentPeer.host}:${currentPeer.port}; transport=${currentPeer.transport}, radio=$peerSupportsRadio, highQualityRadio=$peerSupportsHighQualityRadio")
                                 PeerNetworkState.setPeerNetwork(peer.id, currentPeer.network)
                                 PeerNetworkState.knownPeers[peer.id] =
                                     JSONObject(record.toString()).put("updatedAt", System.currentTimeMillis())
@@ -2079,6 +2117,7 @@ class PeerNetworkService : Service() {
                     }
 
                     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                        NetworkLogStore.w("WebSocket closed by peer ${peer.id} at ${currentPeer.host}: code=$code, reason=$reason")
                         opened.complete(false)
                         closed.complete(Unit)
                         clearConnectionState()
@@ -2096,6 +2135,7 @@ class PeerNetworkService : Service() {
                 try {
                     val connected = withTimeoutOrNull(8.seconds) { opened.await() } ?: false
                     if (!connected) {
+                        NetworkLogStore.w("Outbound handshake to ${peer.id} at ${currentPeer.host}:${currentPeer.port} did not complete within 8 seconds")
                         socket.cancel()
                     } else {
                         while (isActive && !closed.isCompleted &&
@@ -2104,6 +2144,7 @@ class PeerNetworkService : Service() {
                         ) {
                             delay(5.seconds)
                             if (System.currentTimeMillis() - lastHeartbeatAckAt.get() > PEER_HEARTBEAT_TIMEOUT_MS) {
+                                NetworkLogStore.w("Outbound peer ${peer.id} heartbeat timed out; last acknowledgement was ${System.currentTimeMillis() - lastHeartbeatAckAt.get()}ms ago")
                                 socket.cancel()
                                 break
                             }
@@ -2114,7 +2155,10 @@ class PeerNetworkService : Service() {
                                         .put("topology", PeerNetworkState.topology())
                                         .toString()
                                 )
-                            ) break
+                            ) {
+                                NetworkLogStore.e("Could not send heartbeat to peer ${peer.id}; closing socket")
+                                break
+                            }
                         }
                     }
                 } finally {
@@ -2126,6 +2170,7 @@ class PeerNetworkService : Service() {
                 }
                 val retryDelay = sessionRegistry.markBackoff(session)
                 if (retryDelay > 0L && isActive && endpoints.containsKey(peer.id)) {
+                    NetworkLogStore.w("Connection attempt to ${peer.id} failed; retrying in ${retryDelay}ms")
                     delay(retryDelay)
                 } else {
                     break
@@ -2133,9 +2178,11 @@ class PeerNetworkService : Service() {
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                NetworkLogStore.e("Connection job for ${peer.id} failed: ${error.message}", error)
                 val retryDelay = sessionRegistry.markBackoff(session)
                 if (retryDelay > 0L && isActive && endpoints.containsKey(peer.id)) {
+                    NetworkLogStore.w("Connection job for ${peer.id} will retry in ${retryDelay}ms")
                     delay(retryDelay)
                 }
             } finally {
