@@ -101,8 +101,10 @@ internal class QrPairingController(
         val hostAddress = network?.let {
             QrNetworkAvailability.localAddress(connectivity, it)
         } ?: QrNetworkAvailability.hotspotAddress()
+        NetworkLogStore.i("QR invite requested: deviceId=$deviceId, network=$network, host=$hostAddress")
 
         if (hostAddress == null) {
+            NetworkLogStore.w("QR invite failed: no reachable local Wi-Fi/Ethernet or hotspot IPv4 address")
             pairingError("Turn on your personal hotspot to show a QR code.")
             return
         }
@@ -119,20 +121,24 @@ internal class QrPairingController(
 
     fun handleScannedCode(raw: String) {
         stopped = false
+        NetworkLogStore.i("QR scan received: payloadLength=${raw.length}")
         val code = PairingCodeCodec.decode(raw)
         if (code == null) {
+            NetworkLogStore.w("QR scan rejected: pairing code could not be decoded")
             pairingError("This is not a valid SciNET pairing QR.")
             return
         }
 
         val network = QrNetworkAvailability.findLocalNetwork(connectivity)
         if (network == null && QrNetworkAvailability.hotspotAddress() == null) {
+            NetworkLogStore.w("QR scan cannot connect: no local Wi-Fi/Ethernet network is available")
             pairingError("Connect to the same Wi-Fi network and scan the QR again.")
             return
         }
 
         val host = code.hostAddress
             ?: return pairingError("The QR code has no device address.")
+        NetworkLogStore.i("QR pairing target: deviceId=${code.deviceId}, host=$host, port=${code.port}, network=$network, mode=${code.mode}")
 
         PairingStatus.update(
             PairingUiState(
@@ -162,6 +168,8 @@ internal class QrPairingController(
 
     private fun connect(code: PairingCode, host: String, network: Network?) {
         onConnect(code, host, network) { success, peerName ->
+            if (success) NetworkLogStore.i("QR pairing connected: $peerName at $host")
+            else NetworkLogStore.e("QR pairing failed at $host: $peerName")
             handler.post {
                 if (stopped) return@post
                 if (success) {
@@ -180,6 +188,7 @@ internal class QrPairingController(
     }
 
     private fun pairingError(message: String) {
+        NetworkLogStore.w("QR pairing UI error: $message")
         PairingStatus.update(
             PairingUiState(
                 phase = PairingPhase.ERROR,
