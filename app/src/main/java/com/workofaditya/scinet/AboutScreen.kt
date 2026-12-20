@@ -1,5 +1,7 @@
 package com.workofaditya.scinet
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -41,6 +43,8 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.ListAlt
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material3.Icon
@@ -67,6 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,15 +79,21 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 
 private const val GITHUB_PROFILE_URL = "https://github.com/WorkofAditya"
 private const val GITHUB_AVATAR_URL = "https://avatars.githubusercontent.com/u/167089638?v=4"
 private const val ISSUES_URL = "https://github.com/WorkofAditya/SciNET-Link/issues/new"
 private const val LICENSE_URL = "https://github.com/WorkofAditya/SciNET-Link/blob/main/LICENSE"
 private const val CHANGELOG_RAW_URL = "https://raw.githubusercontent.com/WorkofAditya/SciNET-Link/main/CHANGELOG.md"
+private const val DEVELOPER_AVATAR_CACHE_TTL_MS = 30L * 24L * 60L * 60L * 1000L
+
+private enum class AboutSheet { CHANGELOG, LOGS }
 
 private val AboutBackground = Color(0xFF080B10)
 private val AboutPanel = Color(0xF0111720)
@@ -102,19 +113,20 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
         }.getOrNull().orEmpty().ifBlank { "Unknown" }
     }
     val panelShape = RoundedCornerShape(20.dp)
-    var changelogVisible by remember { mutableStateOf(false) }
+    var activeSheet by remember { mutableStateOf<AboutSheet?>(null) }
     var changelogLoading by remember { mutableStateOf(false) }
     var changelogMarkdown by remember { mutableStateOf<String?>(null) }
     var changelogError by remember { mutableStateOf<String?>(null) }
     var changelogReloadKey by remember { mutableStateOf(0) }
+    var networkLogs by remember { mutableStateOf("") }
     val sheetMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.74f
 
-    BackHandler(enabled = changelogVisible) {
-        changelogVisible = false
+    BackHandler(enabled = activeSheet != null) {
+        activeSheet = null
     }
 
-    LaunchedEffect(changelogVisible, changelogReloadKey) {
-        if (changelogVisible) {
+    LaunchedEffect(activeSheet, changelogReloadKey) {
+        if (activeSheet == AboutSheet.CHANGELOG) {
             changelogLoading = true
             changelogError = null
             try {
@@ -131,9 +143,18 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
         }
     }
 
+    LaunchedEffect(activeSheet) {
+        if (activeSheet == AboutSheet.LOGS) {
+            while (isActive) {
+                networkLogs = withContext(Dispatchers.IO) { NetworkLogStore.read(context) }
+                delay(900L)
+            }
+        }
+    }
+
     Dialog(
         onDismissRequest = {
-            if (changelogVisible) changelogVisible = false else onDismiss()
+            if (activeSheet != null) activeSheet = null else onDismiss()
         },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
@@ -235,7 +256,7 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                 color = AboutPanel
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(16.dp),
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
@@ -248,13 +269,13 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                         Text(
                                             text = "Adityasinh Sodha",
                                             color = AboutPrimaryText,
-                                            fontSize = 17.sp,
+                                            fontSize = 15.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
                                             text = "@WorkofAditya",
                                             color = AboutSecondaryText,
-                                            fontSize = 14.sp
+                                            fontSize = 12.sp
                                         )
                                     }
 
@@ -301,10 +322,17 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                     )
                                     AboutRowDivider()
                                     AboutActionRow(
+                                        icon = Icons.Outlined.ListAlt,
+                                        title = "Logs",
+                                        trailingIcon = Icons.Outlined.ChevronRight,
+                                        onClick = { activeSheet = AboutSheet.LOGS }
+                                    )
+                                    AboutRowDivider()
+                                    AboutActionRow(
                                         icon = Icons.Outlined.History,
                                         title = "Changelog",
                                         trailingIcon = Icons.Outlined.ChevronRight,
-                                        onClick = { changelogVisible = true }
+                                        onClick = { activeSheet = AboutSheet.CHANGELOG }
                                     )
                                 }
                             }
@@ -313,7 +341,7 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                 }
 
                 AnimatedVisibility(
-                    visible = changelogVisible,
+                    visible = activeSheet != null,
                     modifier = Modifier.fillMaxSize(),
                     enter = fadeIn(animationSpec = tween(200)),
                     exit = fadeOut(animationSpec = tween(160))
@@ -322,12 +350,12 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = 0.58f))
-                            .clickable { changelogVisible = false }
+                            .clickable { activeSheet = null }
                     )
                 }
 
                 AnimatedVisibility(
-                    visible = changelogVisible,
+                    visible = activeSheet != null,
                     modifier = Modifier.align(Alignment.BottomCenter),
                     enter = slideInVertically(
                         animationSpec = tween(360, easing = FastOutSlowInEasing)
@@ -372,25 +400,70 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                     .padding(bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Spacer(modifier = Modifier.size(40.dp))
+                                Spacer(modifier = Modifier.size(80.dp))
                                 Text(
-                                    text = "SciNET-Link Changelog",
+                                    text = if (activeSheet == AboutSheet.LOGS) "Network Logs" else "SciNET-Link Changelog",
                                     color = AboutPrimaryText,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.weight(1f)
                                 )
-                                IconButton(onClick = { changelogVisible = false }) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Close,
-                                        contentDescription = "Close changelog",
-                                        tint = AboutSecondaryText
-                                    )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (activeSheet == AboutSheet.LOGS) {
+                                        IconButton(onClick = { copyNetworkLogs(context) }) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.ContentCopy,
+                                                contentDescription = "Copy all network logs",
+                                                tint = AboutSecondaryText
+                                            )
+                                        }
+                                    }
+                                    IconButton(onClick = { activeSheet = null }) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Close,
+                                            contentDescription = "Close sheet",
+                                            tint = AboutSecondaryText
+                                        )
+                                    }
                                 }
                             }
 
                             when {
+                                activeSheet == AboutSheet.LOGS -> {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                    ) {
+                                        Text(
+                                            text = "LIVE · APP NETWORK DIAGNOSTICS",
+                                            color = AboutSecondaryText,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 1.1.sp,
+                                            modifier = Modifier.padding(bottom = 10.dp)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(Color(0xFF0C1219))
+                                                .verticalScroll(rememberScrollState())
+                                                .padding(14.dp)
+                                        ) {
+                                            Text(
+                                                text = networkLogs.ifBlank { "No network activity recorded yet." },
+                                                color = Color(0xFFD2DCE6),
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 11.sp,
+                                                lineHeight = 15.sp
+                                            )
+                                        }
+                                    }
+                                }
+
                                 changelogLoading -> {
                                     Box(
                                         modifier = Modifier
@@ -463,28 +536,33 @@ private suspend fun fetchChangelogMarkdown(): String {
 
 @Composable
 private fun DeveloperAvatar() {
+    val context = LocalContext.current
     var avatar by remember { mutableStateOf<ImageBitmap?>(null) }
 
-    LaunchedEffect(Unit) {
-        avatar = withContext(Dispatchers.IO) {
+    LaunchedEffect(context) {
+        val cacheFile = File(File(context.filesDir, "scinet-profile"), "developer-avatar.png")
+        val cachedAvatar = withContext(Dispatchers.IO) {
             runCatching {
-                val request = Request.Builder()
-                    .url(GITHUB_AVATAR_URL)
-                    .header("User-Agent", "SciNET-Link")
-                    .build()
-
-                profileHttpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) return@use null
-                    response.body?.byteStream()?.use { stream ->
-                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                    }
-                }
+                if (cacheFile.isFile) BitmapFactory.decodeFile(cacheFile.absolutePath)?.asImageBitmap()
+                else null
             }.getOrNull()
+        }
+        avatar = cachedAvatar
+
+        val shouldRefresh = withContext(Dispatchers.IO) {
+            !cacheFile.isFile ||
+                System.currentTimeMillis() - cacheFile.lastModified() > DEVELOPER_AVATAR_CACHE_TTL_MS
+        }
+        if (shouldRefresh) {
+            val refreshedAvatar = withContext(Dispatchers.IO) {
+                downloadDeveloperAvatar(cacheFile)
+            }
+            if (refreshedAvatar != null) avatar = refreshedAvatar
         }
     }
 
     Surface(
-        modifier = Modifier.size(58.dp),
+        modifier = Modifier.size(36.dp),
         shape = CircleShape,
         color = Color(0xFF202B36)
     ) {
@@ -500,7 +578,7 @@ private fun DeveloperAvatar() {
                 Text(
                     text = "AS",
                     color = AboutPrimaryText,
-                    fontSize = 17.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -554,6 +632,41 @@ private fun AboutRowDivider() {
             .height(1.dp)
             .background(AboutBorder)
     )
+}
+
+private fun downloadDeveloperAvatar(cacheFile: File): ImageBitmap? = runCatching {
+    val request = Request.Builder()
+        .url(GITHUB_AVATAR_URL)
+        .header("User-Agent", "SciNET-Link")
+        .build()
+
+    profileHttpClient.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) return@use null
+        val bytes = response.body?.bytes() ?: return@use null
+        if (bytes.isEmpty() || bytes.size > 2 * 1024 * 1024) return@use null
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@use null
+        cacheFile.parentFile?.mkdirs()
+        val temporaryFile = File(cacheFile.parentFile, "developer-avatar.tmp")
+        temporaryFile.writeBytes(bytes)
+        if (cacheFile.exists()) cacheFile.delete()
+        if (!temporaryFile.renameTo(cacheFile)) {
+            temporaryFile.copyTo(cacheFile, overwrite = true)
+            temporaryFile.delete()
+        }
+        bitmap.asImageBitmap()
+    }
+}.getOrNull()
+
+private fun copyNetworkLogs(context: Context) {
+    val logs = NetworkLogStore.read(context)
+    runCatching {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("SciNET network logs", logs))
+    }.onSuccess {
+        Toast.makeText(context, "Network logs copied", Toast.LENGTH_SHORT).show()
+    }.onFailure {
+        Toast.makeText(context, "Could not copy network logs", Toast.LENGTH_SHORT).show()
+    }
 }
 
 private fun openAboutUrl(context: Context, url: String) {
