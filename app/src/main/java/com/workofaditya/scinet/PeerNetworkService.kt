@@ -1,8 +1,10 @@
 package com.workofaditya.scinet
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -74,6 +76,7 @@ private const val RADIO_CAPABILITY_LEGACY = "radio-pcm16-v1"
 private const val RADIO_CAPABILITY_HIGH_QUALITY = "radio-pcm24k-v2"
 private const val ACTION_RADIO_MICROPHONE_ACTIVE = "com.workofaditya.scinet.RADIO_MICROPHONE_ACTIVE"
 private const val ACTION_RADIO_MICROPHONE_STOPPED = "com.workofaditya.scinet.RADIO_MICROPHONE_STOPPED"
+private const val ACTION_STOP_PEER_SERVICE = "com.workofaditya.scinet.STOP_PEER_SERVICE"
 
 internal fun updateRadioMicrophoneForeground(context: Context, active: Boolean) {
     val intent = Intent(context, PeerNetworkService::class.java).setAction(
@@ -506,6 +509,17 @@ class PeerNetworkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         NetworkLogStore.i("Peer service start command: action=${intent?.action ?: "default"}, startId=$startId")
+        if (intent?.action == ACTION_STOP_PEER_SERVICE) {
+            NetworkLogStore.i("Peer service stop requested from the notification.")
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            runCatching {
+                getSystemService(ActivityManager::class.java).appTasks.forEach { task ->
+                    task.finishAndRemoveTask()
+                }
+            }
+            stopSelf()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_RADIO_MICROPHONE_ACTIVE -> radioMicrophoneActive = true
             ACTION_RADIO_MICROPHONE_STOPPED -> radioMicrophoneActive = false
@@ -2247,14 +2261,29 @@ class PeerNetworkService : Service() {
         }
     }
 
-    private fun buildNotification(message: String): Notification =
-        Notification.Builder(this, PEER_CHANNEL_ID)
+    private fun buildNotification(message: String): Notification {
+        val stopIntent = Intent(this, PeerNetworkService::class.java)
+            .setAction(ACTION_STOP_PEER_SERVICE)
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            PEER_NOTIFICATION_ID,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return Notification.Builder(this, PEER_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_upload_done)
             .setContentTitle("SciNET mesh node")
             .setContentText(message)
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Stop",
+                stopPendingIntent
+            )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .build()
+    }
 
     private fun updateNotification(message: String) {
         getSystemService(NotificationManager::class.java)
