@@ -511,9 +511,9 @@ class PeerNetworkService : Service() {
         NetworkLogStore.i("Peer service start command: action=${intent?.action ?: "default"}, startId=$startId")
         if (intent?.action == ACTION_STOP_PEER_SERVICE) {
             NetworkLogStore.i("Peer service stop requested from the notification.")
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopForeground(Service.STOP_FOREGROUND_REMOVE)
             runCatching {
-                getSystemService(ActivityManager::class.java).appTasks.forEach { task ->
+                getSystemService(ActivityManager::class.java)?.appTasks?.forEach { task ->
                     task.finishAndRemoveTask()
                 }
             }
