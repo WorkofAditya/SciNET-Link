@@ -220,7 +220,6 @@ internal fun DeviceActionSheet(
 @Composable
 internal fun SelfDeviceActionSheet(
     deviceName: String,
-    radioMode: Boolean,
     onDismiss: () -> Unit,
     onBroadcast: () -> Unit,
     onShareDrop: () -> Unit,
@@ -265,11 +264,7 @@ internal fun SelfDeviceActionSheet(
                     DeviceActionRow(
                         icon = Icons.Default.Send,
                         title = "Broadcast",
-                        description = if (radioMode) {
-                            "Start or stop a live voice broadcast"
-                        } else {
-                            "Send a message to every connected device"
-                        },
+                        description = "Open a chat to message, send files and voice to all connected devices",
                         onClick = onBroadcast
                     )
                     DeviceActionRow(
@@ -329,11 +324,19 @@ private fun DeviceActionRow(
 internal fun ConversationScreen(
     peer: PeerConnectionInfo,
     onBack: () -> Unit,
-    allowAttachments: Boolean = true
+    allowAttachments: Boolean = true,
+    broadcastToAll: Boolean = false
 ) {
     val context = LocalContext.current
-    var messages by remember(peer.id) { mutableStateOf(ChatStore.messages(context, peer.id)) }
-    val knownMessageIds = remember(peer.id) { messages.mapTo(mutableSetOf()) { it.id } }
+    var messages by remember(peer.id, broadcastToAll) {
+        mutableStateOf(
+            if (broadcastToAll) ChatStore.broadcastMessages(context)
+            else ChatStore.messages(context, peer.id)
+        )
+    }
+    val knownMessageIds = remember(peer.id, broadcastToAll) {
+        messages.mapTo(mutableSetOf()) { it.id }
+    }
     var animatedMessageIds by remember(peer.id) { mutableStateOf(emptySet<String>()) }
     var draft by remember { mutableStateOf("") }
     var isRecording by remember { mutableStateOf(false) }
@@ -344,6 +347,23 @@ internal fun ConversationScreen(
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
 
     fun sendAttachment(uri: Uri, kind: String) {
+        if (broadcastToAll) {
+            val sentCount = FileTransferManager.beginOutgoingToAll(
+                context = context,
+                uri = uri,
+                asChatMessage = true,
+                messageKind = kind
+            )
+            if (sentCount == 0) {
+                Toast.makeText(
+                    context,
+                    "No connected devices could receive this attachment.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            return
+        }
+
         val started = FileTransferManager.beginOutgoing(
             context = context,
             peerId = peer.id,
@@ -455,7 +475,11 @@ internal fun ConversationScreen(
     LaunchedEffect(peer.id) {
         ChatStore.markConversationRead(context, peer.id)
         while (true) {
-            val refreshedMessages = ChatStore.messages(context, peer.id)
+            val refreshedMessages = if (broadcastToAll) {
+                ChatStore.broadcastMessages(context)
+            } else {
+                ChatStore.messages(context, peer.id)
+            }
             val newlyAddedIds = refreshedMessages
                 .filter { knownMessageIds.add(it.id) }
                 .map { it.id }
@@ -506,7 +530,7 @@ internal fun ConversationScreen(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(peer.name, color = MessengerText, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text(
-                    if (peer.ipAddress.isBlank()) peer.linkQuality else "${peer.ipAddress} · ${peer.linkQuality.lowercase()}",
+                    if (broadcastToAll) "Broadcast chat" else if (peer.ipAddress.isBlank()) peer.linkQuality else "${peer.ipAddress} · ${peer.linkQuality.lowercase()}",
                     color = MessengerMuted,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1
@@ -590,10 +614,20 @@ internal fun ConversationScreen(
             if (draft.isNotBlank() && !isRecording) {
                 IconButton(onClick = {
                     val message = draft.trim()
-                    if (FileTransferManager.sendChatText(context, peer.id, peer.name, message)) {
+                    val sent = if (broadcastToAll) {
+                        FileTransferManager.sendChatTextToAll(context, message) > 0
+                    } else {
+                        FileTransferManager.sendChatText(context, peer.id, peer.name, message)
+                    }
+                    if (sent) {
                         draft = ""
                     } else {
-                        Toast.makeText(context, "Message could not be sent. Check that the device is connected.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            if (broadcastToAll) "No connected devices could receive this message."
+                            else "Message could not be sent. Check that the device is connected.",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }) {
                     Icon(Icons.Default.Send, contentDescription = "Send message", tint = MaterialTheme.colorScheme.primary)
