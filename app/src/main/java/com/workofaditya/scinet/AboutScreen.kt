@@ -298,7 +298,7 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
 
                                     Column(
                                         modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                                        verticalArrangement = Arrangement.spacedBy(-5.dp)
                                     ) {
                                         Text(
                                             text = "Adityasinh Sodha",
