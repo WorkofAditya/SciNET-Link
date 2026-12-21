@@ -33,6 +33,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,8 +84,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -92,6 +97,7 @@ private const val ISSUES_URL = "https://github.com/WorkofAditya/SciNET-Link/issu
 private const val LICENSE_URL = "https://github.com/WorkofAditya/SciNET-Link/blob/main/LICENSE"
 private const val CHANGELOG_RAW_URL = "https://raw.githubusercontent.com/WorkofAditya/SciNET-Link/main/CHANGELOG.md"
 private const val DEVELOPER_AVATAR_CACHE_TTL_MS = 30L * 24L * 60L * 60L * 1000L
+private const val MAX_LOG_DISPLAY_CHARS = 48_000
 
 private enum class AboutSheet { CHANGELOG, LOGS }
 
@@ -119,6 +125,11 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
     var changelogError by remember { mutableStateOf<String?>(null) }
     var changelogReloadKey by remember { mutableStateOf(0) }
     var networkLogs by remember { mutableStateOf("") }
+    val coroutineScope = rememberCoroutineScope()
+    val logListState = rememberLazyListState()
+    val displayedLogLines = remember(networkLogs) {
+        networkLogs.ifBlank { "No network activity recorded yet." }.lineSequence().toList()
+    }
     val sheetMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.74f
 
     BackHandler(enabled = activeSheet != null) {
@@ -145,10 +156,33 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
 
     LaunchedEffect(activeSheet) {
         if (activeSheet == AboutSheet.LOGS) {
-            while (isActive) {
-                networkLogs = withContext(Dispatchers.IO) { NetworkLogStore.read(context) }
-                delay(900L)
+            val updates = Channel<String>(Channel.UNLIMITED)
+            val subscription = withContext(Dispatchers.IO) {
+                NetworkLogStore.observe(context) { entry -> updates.trySend(entry) }
             }
+            networkLogs = subscription.initialText.takeLast(MAX_LOG_DISPLAY_CHARS)
+
+            try {
+                for (entry in updates) {
+                    val batch = buildString {
+                        append(entry)
+                        while (true) {
+                            val next = updates.tryReceive().getOrNull() ?: break
+                            append(next)
+                        }
+                    }
+                    networkLogs = (networkLogs + batch).takeLast(MAX_LOG_DISPLAY_CHARS)
+                }
+            } finally {
+                subscription.close()
+                updates.close()
+            }
+        }
+    }
+
+    LaunchedEffect(activeSheet, displayedLogLines.size) {
+        if (activeSheet == AboutSheet.LOGS && displayedLogLines.isNotEmpty()) {
+            logListState.scrollToItem(displayedLogLines.lastIndex)
         }
     }
 
@@ -413,7 +447,16 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     if (activeSheet == AboutSheet.LOGS) {
-                                        IconButton(onClick = { copyNetworkLogs(context) }) {
+                                        IconButton(
+                                            onClick = {
+                                                coroutineScope.launch {
+                                                    val logs = withContext(Dispatchers.IO) {
+                                                        NetworkLogStore.read(context)
+                                                    }
+                                                    copyNetworkLogs(context, logs)
+                                                }
+                                            }
+                                        ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.ContentCopy,
                                                 contentDescription = "Copy all network logs",
@@ -446,22 +489,25 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                             letterSpacing = 1.1.sp,
                                             modifier = Modifier.padding(bottom = 10.dp)
                                         )
-                                        Box(
+                                        LazyColumn(
+                                            state = logListState,
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .weight(1f)
                                                 .clip(RoundedCornerShape(14.dp))
-                                                .background(Color(0xFF0C1219))
-                                                .verticalScroll(rememberScrollState())
-                                                .padding(14.dp)
+                                                .background(Color(0xFF0C1219)),
+                                            contentPadding = PaddingValues(14.dp)
                                         ) {
-                                            Text(
-                                                text = networkLogs.ifBlank { "No network activity recorded yet." },
-                                                color = Color(0xFFD2DCE6),
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 11.sp,
-                                                lineHeight = 15.sp
-                                            )
+                                            itemsIndexed(displayedLogLines) { _, line ->
+                                                Text(
+                                                    text = line,
+                                                    color = Color(0xFFD2DCE6),
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 11.sp,
+                                                    lineHeight = 15.sp,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -659,8 +705,7 @@ private fun downloadDeveloperAvatar(cacheFile: File): ImageBitmap? = runCatching
     }
 }.getOrNull()
 
-private fun copyNetworkLogs(context: Context) {
-    val logs = NetworkLogStore.read(context)
+private fun copyNetworkLogs(context: Context, logs: String) {
     runCatching {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("SciNET network logs", logs))
