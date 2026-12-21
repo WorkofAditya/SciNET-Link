@@ -297,8 +297,8 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                     DeveloperAvatar()
 
                                     Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        modifier = Modifier.weight(1f).height(36.dp),
+                                        verticalArrangement = Arrangement.Center
                                     ) {
                                         Text(
                                             text = "Adityasinh Sodha",

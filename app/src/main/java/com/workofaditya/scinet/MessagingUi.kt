@@ -50,7 +50,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Check
@@ -58,6 +60,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
@@ -208,6 +211,86 @@ internal fun DeviceActionSheet(
                     )
                 }
             }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SelfDeviceActionSheet(
+    deviceName: String,
+    radioMode: Boolean,
+    onDismiss: () -> Unit,
+    onBroadcast: () -> Unit,
+    onShareDrop: () -> Unit,
+    onShareApk: () -> Unit,
+    onRename: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MessengerPanel,
+        contentColor = MessengerText,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = MessengerMuted.copy(alpha = 0.55f)) }
+    ) {
+        AnimatedVisibility(
+            visible = true,
+            enter = fadeIn(animationSpec = tween(180)) +
+                slideInVertically(animationSpec = tween(240, easing = FastOutSlowInEasing)) { it / 14 }
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        deviceName,
+                        color = MessengerText,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "This device",
+                        color = MessengerMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    DeviceActionRow(
+                        icon = Icons.Default.Send,
+                        title = "Broadcast",
+                        description = if (radioMode) {
+                            "Start or stop a live voice broadcast"
+                        } else {
+                            "Send a message to every connected device"
+                        },
+                        onClick = onBroadcast
+                    )
+                    DeviceActionRow(
+                        icon = Icons.Default.QrCode,
+                        title = "SciNET Drop",
+                        description = "Share files through a QR code",
+                        onClick = onShareDrop
+                    )
+                    DeviceActionRow(
+                        icon = Icons.Default.Android,
+                        title = "Share SciNET Link APK",
+                        description = "Send the app installer to another device",
+                        onClick = onShareApk
+                    )
+                    DeviceActionRow(
+                        icon = Icons.Default.Edit,
+                        title = "Rename device",
+                        description = "Choose how your device appears to others",
+                        onClick = onRename
+                    )
+                }
             }
         }
     }

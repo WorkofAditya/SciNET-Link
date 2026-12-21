@@ -77,6 +77,16 @@ private const val RADIO_CAPABILITY_HIGH_QUALITY = "radio-pcm24k-v2"
 private const val ACTION_RADIO_MICROPHONE_ACTIVE = "com.workofaditya.scinet.RADIO_MICROPHONE_ACTIVE"
 private const val ACTION_RADIO_MICROPHONE_STOPPED = "com.workofaditya.scinet.RADIO_MICROPHONE_STOPPED"
 private const val ACTION_STOP_PEER_SERVICE = "com.workofaditya.scinet.STOP_PEER_SERVICE"
+private const val ACTION_RENAME_LOCAL_DEVICE = "com.workofaditya.scinet.RENAME_LOCAL_DEVICE"
+private const val EXTRA_LOCAL_DEVICE_NAME = "com.workofaditya.scinet.EXTRA_LOCAL_DEVICE_NAME"
+
+internal fun requestLocalDeviceRename(context: Context, name: String) {
+    context.startService(
+        Intent(context, PeerNetworkService::class.java)
+            .setAction(ACTION_RENAME_LOCAL_DEVICE)
+            .putExtra(EXTRA_LOCAL_DEVICE_NAME, name)
+    )
+}
 
 internal fun updateRadioMicrophoneForeground(context: Context, active: Boolean) {
     val intent = Intent(context, PeerNetworkService::class.java).setAction(
@@ -118,6 +128,7 @@ internal object PeerNetworkState {
     private val seenMeshActivityEvents = ConcurrentHashMap<String, Long>()
     private val seenRadioLinkEvents = ConcurrentHashMap<String, Long>()
     private val reportedRadioLinks = ConcurrentHashMap<String, JSONObject>()
+    private val seenDeviceNameEvents = ConcurrentHashMap<String, Long>()
 
     fun publishMeshActivity(activity: JSONObject) {
         val eventId = UUID.randomUUID().toString()
@@ -239,6 +250,52 @@ internal object PeerNetworkState {
         seenRadioLinkEvents.entries.removeIf { now - it.value > 30_000L }
         if (seenRadioLinkEvents.putIfAbsent(eventId, now) != null) return
         applyRadioLinkState(event)
+        val payload = event.toString()
+        messageSenders.forEach { (peerId, sender) ->
+            if (peerId != fromPeerId) runCatching { sender(payload) }
+        }
+    }
+
+    fun publishDeviceName(deviceId: String, name: String) {
+        if (deviceId.isBlank() || deviceId != localDeviceId || name.isBlank()) return
+        val now = System.currentTimeMillis()
+        val event = JSONObject()
+            .put("type", "device_name")
+            .put("eventId", UUID.randomUUID().toString())
+            .put("deviceId", deviceId)
+            .put("name", name)
+            .put("updatedAt", now)
+        seenDeviceNameEvents[event.optString("eventId")] = now
+        val payload = event.toString()
+        messageSenders.values.forEach { sender -> runCatching { sender(payload) } }
+    }
+
+    fun relayDeviceName(fromPeerId: String, event: JSONObject) {
+        val eventId = event.optString("eventId")
+        val deviceId = event.optString("deviceId")
+        val name = event.optString("name").trim()
+        if (eventId.isBlank() || eventId.length > 80 ||
+            deviceId.isBlank() || deviceId == localDeviceId || deviceId.length > 64 ||
+            name.isBlank() || name.length > 40
+        ) return
+
+        val now = System.currentTimeMillis()
+        seenDeviceNameEvents.entries.removeIf { now - it.value > 120_000L }
+        if (seenDeviceNameEvents.putIfAbsent(eventId, now) != null) return
+
+        val updatedAt = event.optLong("updatedAt", now).coerceAtLeast(0L)
+        val records = listOfNotNull(peers[deviceId], knownPeers[deviceId], reportedNodes[deviceId])
+        if (records.maxOfOrNull { it.optLong("nameUpdatedAt", 0L) }?.let { it > updatedAt } == true) return
+
+        val known = knownPeers[deviceId] ?: JSONObject().also { knownPeers[deviceId] = it }
+        val reported = reportedNodes[deviceId] ?: JSONObject().also { reportedNodes[deviceId] = it }
+        listOfNotNull(peers[deviceId], known, reported).distinct().forEach { record ->
+            record.put("id", deviceId)
+            record.put("name", name)
+            record.put("nameUpdatedAt", updatedAt)
+            record.put("updatedAt", maxOf(record.optLong("updatedAt", 0L), updatedAt))
+        }
+
         val payload = event.toString()
         messageSenders.forEach { (peerId, sender) ->
             if (peerId != fromPeerId) runCatching { sender(payload) }
@@ -497,7 +554,11 @@ class PeerNetworkService : Service() {
             ?: UUID.randomUUID().toString().replace("-", "").also {
                 preferences.edit().putString("device_id", it).apply()
             }
-        deviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android device"
+        deviceName = preferences.getString("device_name", null)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: Build.MODEL?.takeIf { it.isNotBlank() }
+            ?: "Android device"
 
         PeerNetworkState.localDeviceId = deviceId
         PeerNetworkState.localDeviceName = deviceName
@@ -519,6 +580,9 @@ class PeerNetworkService : Service() {
             }
             stopSelf()
             return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_RENAME_LOCAL_DEVICE) {
+            renameLocalDevice(intent.getStringExtra(EXTRA_LOCAL_DEVICE_NAME))
         }
         when (intent?.action) {
             ACTION_RADIO_MICROPHONE_ACTIVE -> radioMicrophoneActive = true
@@ -1131,6 +1195,7 @@ class PeerNetworkService : Service() {
                                 when (message.optString("type")) {
                                     "mesh_activity" -> PeerNetworkState.relayMeshActivity(remoteId, message)
                                     "radio_link_state" -> PeerNetworkState.relayRadioLinkState(remoteId, message)
+                                    "device_name" -> PeerNetworkState.relayDeviceName(remoteId, message)
                                     "radio_control" -> RadioManager.handleControl(remoteId, message)
                                     else -> FileTransferManager.handleSignal(applicationContext, remoteId, message)
                                 }
@@ -1204,6 +1269,23 @@ class PeerNetworkService : Service() {
                 }
             }
         }
+    }
+
+    private fun renameLocalDevice(requestedName: String?) {
+        val name = requestedName?.trim()
+            ?.takeIf { it.isNotBlank() && it.length <= 40 && it.none { char -> char.code < 0x20 || char.code in 0x7f..0x9f } }
+            ?: return
+        if (name == deviceName) return
+
+        deviceName = name
+        getSharedPreferences("scinet-peer", Context.MODE_PRIVATE)
+            .edit()
+            .putString("device_name", name)
+            .apply()
+        PeerNetworkState.localDeviceName = name
+        PeerNetworkState.publishDeviceName(deviceId, name)
+        NetworkLogStore.i("Local device renamed to $name")
+        scheduleNsdRecovery(reRegister = true)
     }
 
     private fun startNsd() {
@@ -2044,6 +2126,7 @@ class PeerNetworkService : Service() {
                         when (message.optString("type")) {
                             "mesh_activity" -> PeerNetworkState.relayMeshActivity(peer.id, message)
                             "radio_link_state" -> PeerNetworkState.relayRadioLinkState(peer.id, message)
+                            "device_name" -> PeerNetworkState.relayDeviceName(peer.id, message)
                             "radio_control" -> RadioManager.handleControl(peer.id, message)
                             else -> FileTransferManager.handleSignal(applicationContext, peer.id, message)
                         }
