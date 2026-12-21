@@ -600,7 +600,11 @@ private fun MeshGraphScreen(
     val visibleTransfers = if (isRadioMode) emptyList() else transfers.filter { it.status != "offered" }.takeLast(3)
     val offeredFile = if (isRadioMode) null else transfers.firstOrNull {
         it.direction == "incoming" && it.status == "offered" &&
-            (!it.isChatMessage || it.peerId != activeConversation?.id)
+            (!it.isChatMessage || (
+                it.peerId != activeConversation?.id &&
+                    !(activeConversation?.id == ChatStore.BROADCAST_CONVERSATION_ID &&
+                        it.peerName.startsWith("Broadcast · "))
+                ))
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
