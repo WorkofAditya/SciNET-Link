@@ -39,6 +39,7 @@ internal data class PeerConnectionInfo(
  * SQLite keeps the conversation readable across activity and process restarts.
  */
 internal object ChatStore {
+    const val BROADCAST_CONVERSATION_ID = "scinet-broadcast"
     private const val DATABASE_NAME = "scinet-conversations.db"
     @Volatile private var helper: ChatDatabase? = null
 
@@ -52,15 +53,30 @@ internal object ChatStore {
         return queryMessages(context, "peer_id = ?", arrayOf(peerId))
     }
 
+    fun broadcastMessages(context: Context): List<ChatMessage> =
+        queryMessages(
+            context,
+            "peer_id = ? OR (outgoing = 0 AND peer_name LIKE ?)",
+            arrayOf(BROADCAST_CONVERSATION_ID, "Broadcast · %")
+        )
+
     fun unreadMessages(context: Context): List<ChatMessage> =
         queryMessages(context, "outgoing = 0 AND is_read = 0", emptyArray())
 
     fun markConversationRead(context: Context, peerId: String) {
         if (peerId.isBlank()) return
         val values = ContentValues().apply { put("is_read", 1) }
-        database(context).writableDatabase.update(
-            "messages", values, "peer_id = ? AND outgoing = 0 AND is_read = 0", arrayOf(peerId)
-        )
+        val selection = if (peerId == BROADCAST_CONVERSATION_ID) {
+            "outgoing = 0 AND peer_name LIKE ? AND is_read = 0"
+        } else {
+            "peer_id = ? AND outgoing = 0 AND is_read = 0"
+        }
+        val arguments = if (peerId == BROADCAST_CONVERSATION_ID) {
+            arrayOf("Broadcast · %")
+        } else {
+            arrayOf(peerId)
+        }
+        database(context).writableDatabase.update("messages", values, selection, arguments)
     }
 
     private fun queryMessages(
