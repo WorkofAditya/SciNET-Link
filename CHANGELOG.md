@@ -35,7 +35,7 @@
 
 ### Fixed
 
-- [`45d8c12`](https://github.com/WorkofAditya/SciNET-Link/commit/45d8c12b3162b122869a6436981ad7bfd2b92ad4), [`6311911`](https://github.com/WorkofAditya/SciNET-Link/commit/6311911be2336146b238bdaafe39b0e656b21d04) Keep sent and received broadcast messages, file offers and voice messages together in the broadcast conversation.
+- [`45d8c12`](https://github.com/WorkofAditya/SciNET-Link/commit/45d8c12b3162b122869a6436981ad7bfd2b92ad4), [`6311911`](https://github.com/WorkofAditya/SciNET-Link/commit/6311911be2336146b238bdaafe39b0e656b21d04), [`7c10c1e`](https://github.com/WorkofAditya/SciNET-Link/commit/7c10c1e48f4422d438e9f7fe6628f45042ef59c8) Keep sent and received broadcast messages, file offers and voice messages together in the broadcast conversation.
 
 - [`c55b31d`](https://github.com/WorkofAditya/SciNET-Link/commit/c55b31d74a682e0b0a218d1b2da060188a465a39) Keep network logs launch-specific: Removed disk persistence and clear the in-memory log buffer when a new app session starts, so a fresh launch does not show entries from an earlier session.
 
