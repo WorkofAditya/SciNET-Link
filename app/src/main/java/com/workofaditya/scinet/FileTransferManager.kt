@@ -498,7 +498,6 @@ internal object FileTransferManager {
             .put("text", value)
             .put("broadcast", true)
             .put("createdAt", createdAt)
-            .toString()
 
         val sentPeers = connectedPeers.filter { peerId -> send(peerId, payload) }
         sentPeers.forEach { peerId ->
