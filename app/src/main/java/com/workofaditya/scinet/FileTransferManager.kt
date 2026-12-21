@@ -287,15 +287,58 @@ internal object FileTransferManager {
         }
     }
 
-    fun beginOutgoingToAll(context: Context, uri: Uri): Int {
+    fun beginOutgoingToAll(
+        context: Context,
+        uri: Uri,
+        asChatMessage: Boolean = false,
+        messageKind: String = "file"
+    ): Int {
         if (RadioManager.radioModeEnabled) return 0
         val connectedPeers = PeerNetworkState.peers.entries
+            .filter { it.key.isNotBlank() && it.value.optBoolean("connected", true) }
             .map { it.key to it.value.optString("name").ifBlank { "SciNET device" } }
-            .filter { it.first.isNotBlank() }
             .distinctBy { it.first }
-        return connectedPeers.count { (peerId, peerName) ->
-            beginOutgoing(context, peerId, peerName, uri)
+
+        val sentCount = connectedPeers.count { (peerId, peerName) ->
+            beginOutgoing(
+                context = context,
+                peerId = peerId,
+                peerName = peerName,
+                uri = uri,
+                asChatMessage = asChatMessage,
+                messageKind = messageKind,
+                broadcast = asChatMessage
+            )
         }
+
+        if (asChatMessage && sentCount > 0) {
+            var fileName = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "file" } ?: "file"
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIndex >= 0) fileName = cursor.getString(nameIndex)?.ifBlank { fileName } ?: fileName
+                }
+            }
+            ChatStore.addAttachment(
+                context = context,
+                transferId = "broadcast-" + UUID.randomUUID().toString().replace("-", ""),
+                peerId = ChatStore.BROADCAST_CONVERSATION_ID,
+                peerName = "All connected devices",
+                outgoing = true,
+                kind = messageKind,
+                fileName = safeFileName(fileName),
+                uri = uri.toString(),
+                status = "sent to $sentCount devices"
+            )
+        }
+
+        return sentCount
     }
 
     fun beginOutgoing(
@@ -304,7 +347,8 @@ internal object FileTransferManager {
         peerName: String,
         uri: Uri,
         asChatMessage: Boolean = false,
-        messageKind: String = "file"
+        messageKind: String = "file",
+        broadcast: Boolean = false
     ): Boolean {
         if (RadioManager.radioModeEnabled) return false
         val resolver = context.contentResolver
@@ -362,6 +406,7 @@ internal object FileTransferManager {
                 .put("mimeType", mime)
                 .put("chatMessage", record.isChatMessage)
                 .put("messageKind", record.messageKind)
+                .put("broadcast", broadcast)
         )
         if (!offered) {
             record.status = "failed"
@@ -434,6 +479,45 @@ internal object FileTransferManager {
         return connectedPeerIds.count { peerId -> sendText(peerId, text, broadcast = true) }
     }
 
+    fun sendChatTextToAll(context: Context, text: String): Int {
+        if (RadioManager.radioModeEnabled) return 0
+        val value = text.trim()
+        if (value.isEmpty() || value.length > 16000) return 0
+
+        val connectedPeers = PeerNetworkState.peers.entries
+            .filter { it.key.isNotBlank() && it.value.optBoolean("connected", true) }
+            .map { it.key }
+            .distinct()
+        if (connectedPeers.isEmpty()) return 0
+
+        val messageId = UUID.randomUUID().toString()
+        val createdAt = System.currentTimeMillis()
+        val payload = JSONObject()
+            .put("type", "text_message")
+            .put("messageId", messageId)
+            .put("text", value)
+            .put("broadcast", true)
+            .put("createdAt", createdAt)
+            .toString()
+
+        val sentPeers = connectedPeers.filter { peerId -> send(peerId, payload) }
+        sentPeers.forEach { peerId ->
+            publishMeshActivity("message", PeerNetworkState.localDeviceId, peerId)
+        }
+        if (sentPeers.isNotEmpty()) {
+            ChatStore.addText(
+                context = context,
+                id = messageId,
+                peerId = ChatStore.BROADCAST_CONVERSATION_ID,
+                peerName = "All connected devices",
+                outgoing = true,
+                text = value,
+                createdAt = createdAt
+            )
+        }
+        return sentPeers.size
+    }
+
     fun sendChatText(context: Context, peerId: String, peerName: String, text: String): Boolean {
         val value = text.trim()
         if (value.isEmpty() || value.length > 16000) return false
@@ -487,10 +571,15 @@ internal object FileTransferManager {
                 }
                 val peerName = PeerNetworkState.peers[peerId]?.optString("name")?.ifBlank { "SciNET device" }
                     ?: "SciNET device"
+                val displayPeerName = if (message.optBoolean("broadcast")) {
+                    "Broadcast · $peerName"
+                } else {
+                    peerName
+                }
                 records[id] = TransferRecord(
                     id = id,
                     peerId = peerId,
-                    peerName = peerName,
+                    peerName = displayPeerName,
                     fileName = safeFileName(message.optString("fileName", "file")),
                     totalBytes = size,
                     direction = "incoming",
@@ -510,7 +599,7 @@ internal object FileTransferManager {
                         context = context,
                         transferId = id,
                         peerId = peerId,
-                        peerName = peerName,
+                        peerName = displayPeerName,
                         outgoing = false,
                         kind = messageKind,
                         fileName = fileName,
@@ -522,7 +611,7 @@ internal object FileTransferManager {
                         "folder" -> "Sent you a folder archive: $fileName"
                         else -> "Sent you a file: $fileName"
                     }
-                    showIncomingMessageNotification(context, peerId, peerName, notificationText)
+                    showIncomingMessageNotification(context, peerId, displayPeerName, notificationText)
                 }
             }
             "file_accept" -> {
