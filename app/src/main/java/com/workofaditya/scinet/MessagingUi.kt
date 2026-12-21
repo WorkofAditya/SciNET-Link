@@ -264,7 +264,7 @@ internal fun SelfDeviceActionSheet(
                     DeviceActionRow(
                         icon = Icons.Default.Send,
                         title = "Broadcast",
-                        description = "Open a chat to message, send files and voice to all connected devices",
+                        description = "Send messages and files to all connected devices",
                         onClick = onBroadcast
                     )
                     DeviceActionRow(
