@@ -242,8 +242,6 @@ private fun MeshGraphScreen(
     var messagePulses by remember { mutableStateOf(emptyList<MessagePulse>()) }
     var meshTransferActivities by remember { mutableStateOf(emptyList<MeshTransferActivity>()) }
     var pendingFilePeer by remember { mutableStateOf<PeerTarget?>(null) }
-    var messageTarget by remember { mutableStateOf<PeerTarget?>(null) }
-    var messageDraft by remember { mutableStateOf("") }
     var pendingFileBroadcast by remember { mutableStateOf(false) }
     var dropSession by remember { mutableStateOf<SciNETDropSession?>(null) }
     var dropQrVisible by remember { mutableStateOf(false) }
@@ -781,10 +779,12 @@ private fun MeshGraphScreen(
         }
 
         if (activeConversation != null) {
+            val broadcastToAll = activeConversation!!.id == ChatStore.BROADCAST_CONVERSATION_ID
             ConversationScreen(
                 peer = activeConversation!!,
                 onBack = { activeConversation = null },
-                allowAttachments = !isRadioMode
+                allowAttachments = broadcastToAll || !isRadioMode,
+                broadcastToAll = broadcastToAll
             )
         }
 
@@ -992,26 +992,16 @@ private fun MeshGraphScreen(
     if (selfDeviceActionsVisible) {
         SelfDeviceActionSheet(
             deviceName = selfDeviceName,
-            radioMode = isRadioMode,
             onDismiss = { selfDeviceActionsVisible = false },
             onBroadcast = {
                 selfDeviceActionsVisible = false
-                if (isRadioMode) {
-                    val toggleBroadcast = {
-                        if (!RadioManager.toggleBroadcast()) {
-                            Toast.makeText(
-                                context,
-                                "End the current radio session first",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
-                    if (radioState.broadcasting) toggleBroadcast()
-                    else withMicrophonePermission(toggleBroadcast)
-                } else {
-                    messageTarget = PeerTarget(selfId, "All connected devices", isSelf = true)
-                    messageDraft = ""
-                }
+                if (isRadioMode) onModeChange(false)
+                activeConversation = PeerConnectionInfo(
+                    id = ChatStore.BROADCAST_CONVERSATION_ID,
+                    name = "All connected devices",
+                    ipAddress = "",
+                    latencyMs = -1L
+                )
             },
             onShareDrop = {
                 selfDeviceActionsVisible = false
@@ -1162,50 +1152,6 @@ private fun MeshGraphScreen(
             text = { Text("Waiting for the other device to accept.", color = LabelColor) },
             confirmButton = {
                 TextButton(onClick = { RadioManager.stopCurrentSession() }) { Text("Cancel request") }
-            },
-            containerColor = Color(0xFF121923),
-            titleContentColor = LocalNodeColor,
-            textContentColor = LabelColor
-        )
-    }
-
-    if (messageTarget != null) {
-        val target = messageTarget!!
-        AlertDialog(
-            onDismissRequest = { messageTarget = null },
-            title = {
-                Text(
-                    if (target.isSelf) "Broadcast message" else "Message · " + target.name,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = messageDraft,
-                        onValueChange = { messageDraft = it.take(16000) },
-                        placeholder = { Text("Write a message") },
-                        minLines = 2,
-                        maxLines = 6
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = messageDraft.isNotBlank(),
-                    onClick = {
-                        if (target.isSelf) {
-                            FileTransferManager.sendTextToAll(messageDraft)
-                        } else {
-                            FileTransferManager.sendText(target.id, messageDraft)
-                        }
-                        messageTarget = null
-                    }
-                ) { Text("Send") }
-            },
-            dismissButton = {
-                TextButton(onClick = { messageTarget = null }) { Text("Cancel") }
             },
             containerColor = Color(0xFF121923),
             titleContentColor = LocalNodeColor,
