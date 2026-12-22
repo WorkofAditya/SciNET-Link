@@ -1,5 +1,6 @@
 name: Publish release update metadata
 
+# This workflow is release-event driven, not triggered by repository file changes.
 on:
   release:
     types:
