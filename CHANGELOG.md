@@ -23,6 +23,8 @@
 
 ### Changed
 
+- [`1537ea2`](https://github.com/WorkofAditya/SciNET-Link/commit/1537ea2b62c563b45fc19563fc2921d6c0db664e): Make LAN peers initiate an outbound connection immediately when first discovered locally. Accept the first inbound connection when the peer has not already started dialing; use peer-ID ordering only to resolve a simultaneous-dial collision.
+
 - [`4fd3fa6`](https://github.com/WorkofAditya/SciNET-Link/commit/4fd3fa6018840da75df3af352ce815688b4722a9) Restore the developer tile's original dimensions and padding, reducing only the gap between the name and handle.
 
 - [`c55b31d`](https://github.com/WorkofAditya/SciNET-Link/commit/c55b31d74a682e0b0a218d1b2da060188a465a39) Refine the developer profile row and local-device actions: Tightened the name/handle spacing and vertically centered both labels. Tapping the local device now opens the same bottom-sheet style and animation used for other devices; logs are kept only in memory for the current launch.
