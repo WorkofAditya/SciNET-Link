@@ -529,6 +529,8 @@ class PeerNetworkService : Service() {
     private var registrationListener: NsdManager.RegistrationListener? = null
     private var subnetDiscoveryJob: kotlinx.coroutines.Job? = null
     private val subnetDiscoveryRunning = AtomicBoolean(false)
+    private val initialSubnetScanCompleted = CompletableDeferred<Unit>()
+    private var secondaryNsdStartupJob: kotlinx.coroutines.Job? = null
     private var httpServer: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var radioMicrophoneActive = false
@@ -607,9 +609,8 @@ class PeerNetworkService : Service() {
         }
         if (httpServer == null) startPeerServer()
         startNetworkMonitor()
-        startDiscoveryRefreshWatchdog()
         startPeerReconciliation()
-        startSubnetDiscoveryFallback()
+        startPrimarySubnetDiscovery()
         startConnectionFeedbackMonitor()
 
         when (intent?.action) {
@@ -1241,8 +1242,8 @@ class PeerNetworkService : Service() {
                 }
             }.start(wait = false)
 
-            NetworkLogStore.i("Peer server started on port $PEER_PORT; beginning service registration and discovery")
-            runCatching { startNsd() }.onFailure { NetworkLogStore.e("Could not start NSD", it) }
+            NetworkLogStore.i("Peer server started on port $PEER_PORT; primary subnet discovery is running")
+            startSecondaryNsdAfterInitialSubnetScan()
             updateNotification("Peer server active • discovering nearby SciNET nodes")
         } catch (error: Exception) {
             NetworkLogStore.e("Peer server failed to start: ${error.message}", error)
@@ -1274,6 +1275,19 @@ class PeerNetworkService : Service() {
         PeerNetworkState.publishDeviceName(deviceId, name)
         NetworkLogStore.i("Local device renamed to $name")
         scheduleNsdRecovery(reRegister = true)
+    }
+
+    private fun startSecondaryNsdAfterInitialSubnetScan() {
+        if (secondaryNsdStartupJob?.isActive == true) return
+        secondaryNsdStartupJob = scope.launch {
+            initialSubnetScanCompleted.await()
+            if (!isActive) return@launch
+
+            NetworkLogStore.i("Starting secondary mDNS registration and discovery after the initial subnet scan")
+            runCatching { startNsd() }
+                .onFailure { NetworkLogStore.e("Could not start secondary mDNS discovery", it) }
+            startDiscoveryRefreshWatchdog()
+        }
     }
 
     private fun startNsd() {
@@ -1493,6 +1507,7 @@ class PeerNetworkService : Service() {
         if (!scope.isActive || !nsdRecoveryScheduled.compareAndSet(false, true)) return
 
         scope.launch {
+            initialSubnetScanCompleted.await()
             delay(1800L)
             val shouldReregister = nsdReregisterRequested.getAndSet(false)
             NetworkLogStore.i("Running NSD recovery: fullReRegistration=$shouldReregister")
@@ -1711,13 +1726,13 @@ class PeerNetworkService : Service() {
     }
 
     /**
-     * mDNS remains the fast path. A bounded private-subnet probe is the recovery path
-     * for networks/VPN DNS filters that suppress multicast DNS-SD advertisements.
+     * Bounded private-subnet probes are the primary discovery path. mDNS is started
+     * separately after the first complete scan as a secondary discovery path.
      */
-    private fun startSubnetDiscoveryFallback() {
+    private fun startPrimarySubnetDiscovery() {
         if (subnetDiscoveryJob?.isActive == true) return
+        NetworkLogStore.i("Starting primary subnet discovery immediately")
         subnetDiscoveryJob = scope.launch {
-            delay(2200L)
             while (isActive) {
                 scanLocalSubnets()
                 delay(10_000L)
@@ -1731,11 +1746,11 @@ class PeerNetworkService : Service() {
             val connectivity = getSystemService(ConnectivityManager::class.java)
             val subnets = LocalNetworkScanner.discoverSubnets(connectivity)
             if (subnets.isEmpty()) {
-                NetworkLogStore.d("Fallback scan skipped: no bounded private Wi-Fi/Ethernet subnet found")
+                NetworkLogStore.d("Primary subnet scan skipped: no bounded private Wi-Fi/Ethernet subnet found")
                 return
             }
 
-            NetworkLogStore.d("Fallback scanning ${subnets.size} private subnet(s)")
+            NetworkLogStore.d("Primary subnet discovery scanning ${subnets.size} private subnet(s)")
             for (subnet in subnets) {
                 val client = httpClient.newBuilder()
                     .connectTimeout(700, TimeUnit.MILLISECONDS)
@@ -1752,7 +1767,7 @@ class PeerNetworkService : Service() {
                 val limiter = Semaphore(32)
                 val hosts = subnet.peerAddresses().toList()
                 val foundPeers = java.util.concurrent.atomic.AtomicInteger(0)
-                NetworkLogStore.i("Fallback scan: interface=${subnet.source}, local=${subnet.localAddress.hostAddress}/${subnet.prefixLength}, candidates=${hosts.size}, network=${subnet.network ?: "interface-bound"}")
+                NetworkLogStore.i("Primary subnet scan: interface=${subnet.source}, local=${subnet.localAddress.hostAddress}/${subnet.prefixLength}, candidates=${hosts.size}, network=${subnet.network ?: "interface-bound"}")
                 coroutineScope {
                     hosts.map { address ->
                         async {
@@ -1795,14 +1810,18 @@ class PeerNetworkService : Service() {
                         }
                     }.awaitAll()
                 }
-                NetworkLogStore.i("Fallback scan complete for ${subnet.localAddress.hostAddress}/${subnet.prefixLength}: ${hosts.size} addresses checked, ${foundPeers.get()} SciNET peer(s) found")
+                NetworkLogStore.i("Primary subnet scan complete for ${subnet.localAddress.hostAddress}/${subnet.prefixLength}: ${hosts.size} addresses checked, ${foundPeers.get()} SciNET peer(s) found")
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            NetworkLogStore.e("Fallback subnet scan failed: ${error.message}", error)
+            NetworkLogStore.e("Primary subnet scan failed: ${error.message}", error)
         } finally {
             subnetDiscoveryRunning.set(false)
+            if (!initialSubnetScanCompleted.isCompleted) {
+                NetworkLogStore.i("Initial primary subnet scan finished; secondary mDNS may now start")
+                initialSubnetScanCompleted.complete(Unit)
+            }
         }
     }
 
