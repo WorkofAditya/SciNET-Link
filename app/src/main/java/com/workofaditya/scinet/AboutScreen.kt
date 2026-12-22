@@ -668,7 +668,59 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                     }
                                 }
 
-                                changelogLoading -> {
+                                activeSheet == AboutSheet.LICENSES -> {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                            .verticalScroll(rememberScrollState())
+                                    ) {
+                                        Text(
+                                            text = "DOCUMENTS",
+                                            color = AboutSecondaryText,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 1.1.sp,
+                                            modifier = Modifier.padding(bottom = 10.dp)
+                                        )
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .border(1.dp, AboutBorder, RoundedCornerShape(16.dp)),
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = AboutBackground
+                                        ) {
+                                            Column {
+                                                AboutActionRow(
+                                                    icon = Icons.Outlined.Policy,
+                                                    title = "License",
+                                                    description = "GNU General Public License version 3.0",
+                                                    trailingIcon = Icons.Outlined.ChevronRight,
+                                                    onClick = { activeSheet = AboutSheet.LICENSE }
+                                                )
+                                                AboutRowDivider()
+                                                AboutActionRow(
+                                                    icon = Icons.Outlined.Copyright,
+                                                    title = "Copyright",
+                                                    description = "Ownership and third-party notices",
+                                                    trailingIcon = Icons.Outlined.ChevronRight,
+                                                    onClick = { activeSheet = AboutSheet.COPYRIGHT }
+                                                )
+                                                AboutRowDivider()
+                                                AboutActionRow(
+                                                    icon = Icons.Outlined.LocalOffer,
+                                                    title = "Trademarks",
+                                                    description = "Use of the SciNET-Link name and branding",
+                                                    trailingIcon = Icons.Outlined.ChevronRight,
+                                                    onClick = { activeSheet = AboutSheet.TRADEMARKS }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                (activeSheet == AboutSheet.CHANGELOG && changelogLoading) ||
+                                    (isLegalDocumentSheet(activeSheet) && documentLoading) -> {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -683,7 +735,8 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                     }
                                 }
 
-                                changelogError != null -> {
+                                (activeSheet == AboutSheet.CHANGELOG && changelogError != null) ||
+                                    (isLegalDocumentSheet(activeSheet) && documentError != null) -> {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -692,20 +745,42 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                         verticalArrangement = Arrangement.Center
                                     ) {
                                         Text(
-                                            text = changelogError.orEmpty(),
+                                            text = if (isLegalDocumentSheet(activeSheet)) {
+                                                documentError.orEmpty()
+                                            } else {
+                                                changelogError.orEmpty()
+                                            },
                                             color = AboutSecondaryText,
                                             fontSize = 14.sp,
                                             textAlign = TextAlign.Center
                                         )
-                                        TextButton(onClick = { changelogReloadKey++ }) {
+                                        TextButton(
+                                            onClick = {
+                                                if (isLegalDocumentSheet(activeSheet)) {
+                                                    documentReloadKey++
+                                                } else {
+                                                    changelogReloadKey++
+                                                }
+                                            }
+                                        ) {
                                             Text("Retry")
                                         }
                                     }
                                 }
 
-                                changelogMarkdown != null -> {
+                                activeSheet == AboutSheet.CHANGELOG && changelogMarkdown != null -> {
                                     MarkdownPreview(
                                         markdown = changelogMarkdown.orEmpty(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
+                                        maxHeight = (sheetMaxHeight - 112.dp).coerceAtLeast(180.dp)
+                                    )
+                                }
+
+                                isLegalDocumentSheet(activeSheet) && documentMarkdown != null -> {
+                                    MarkdownPreview(
+                                        markdown = documentMarkdown.orEmpty(),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .weight(1f),
@@ -737,6 +812,28 @@ private suspend fun fetchChangelogMarkdown(): String {
             ?: error("The changelog is empty.")
     }
 }
+
+private suspend fun fetchAboutDocument(url: String, title: String): String {
+    val request = Request.Builder()
+        .url(url)
+        .header("User-Agent", "SciNET-Link")
+        .header("Cache-Control", "no-cache")
+        .get()
+        .build()
+
+    return profileHttpClient.newCall(request).execute().use { response ->
+        check(response.isSuccessful) {
+            "GitHub could not load $title (HTTP ${response.code})."
+        }
+        response.body?.string()?.takeIf { it.isNotBlank() }
+            ?: error("$title is empty.")
+    }
+}
+
+private fun isLegalDocumentSheet(sheet: AboutSheet?): Boolean =
+    sheet == AboutSheet.LICENSE ||
+        sheet == AboutSheet.COPYRIGHT ||
+        sheet == AboutSheet.TRADEMARKS
 
 @Composable
 private fun DeveloperAvatar() {
@@ -794,6 +891,7 @@ private fun DeveloperAvatar() {
 private fun AboutActionRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
+    description: String,
     trailingIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Outlined.OpenInNew,
     onClick: () -> Unit
 ) {
@@ -801,7 +899,7 @@ private fun AboutActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 17.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -811,13 +909,23 @@ private fun AboutActionRow(
             tint = AboutSecondaryText,
             modifier = Modifier.size(22.dp)
         )
-        Text(
-            text = title,
-            color = AboutPrimaryText,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f)
-        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = title,
+                color = AboutPrimaryText,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = description,
+                color = AboutSecondaryText,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+        }
         Icon(
             imageVector = trailingIcon,
             contentDescription = null,
