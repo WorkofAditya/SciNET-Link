@@ -2,7 +2,7 @@
 
 ### Added
 
-- Added a dedicated **Mesh Radio** self-device menu with only **Broadcast** and **Rename device**. Broadcast starts the existing live voice-broadcast session directly, without opening a chat, and uses a microphone icon. The Mesh Transfer menu remains unchanged.
+- [`dc281ac`](https://github.com/WorkofAditya/SciNET-Link/commit/dc281ac071f8b496a16b6df450240f62c45c28ad) **Add dedicated Mesh Radio broadcast menu:** Added a separate two-action self-device menu for Mesh Radio, with a microphone-based Broadcast action and Rename device. Broadcast starts the existing live voice-broadcast session directly instead of opening a chat; Mesh Transfer retains its existing actions.
 
 - [`fb1b93f`](https://github.com/WorkofAditya/SciNET-Link/commit/fb1b93f9f22d2d5bc8ece0662da1c6397f21827b) **Add in-app legal document viewer:** Added a License menu containing the GNU GPL v3.0 licence, Copyright notice and Trademarks notice. Each document is loaded from the repository and displayed inside the app using the existing Markdown preview, with loading, error and retry states.
 
