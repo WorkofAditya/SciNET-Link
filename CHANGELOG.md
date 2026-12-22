@@ -23,6 +23,7 @@
 
 ### Changed
 
+- [`f18f51d`](https://github.com/WorkofAditya/SciNET-Link/commit/f18f51ded72cc8012b0e1da08598716324547ec1): Start bounded private-subnet scanning immediately as the primary discovery path. Defer mDNS registration and browsing until the first complete subnet scan finishes, then keep mDNS active as secondary discovery.
 - [`1537ea2`](https://github.com/WorkofAditya/SciNET-Link/commit/1537ea2b62c563b45fc19563fc2921d6c0db664e): Make LAN peers initiate an outbound connection immediately when first discovered locally. Accept the first inbound connection when the peer has not already started dialing; use peer-ID ordering only to resolve a simultaneous-dial collision.
 
 - [`4fd3fa6`](https://github.com/WorkofAditya/SciNET-Link/commit/4fd3fa6018840da75df3af352ce815688b4722a9) Restore the developer tile's original dimensions and padding, reducing only the gap between the name and handle.
