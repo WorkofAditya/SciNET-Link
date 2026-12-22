@@ -27,11 +27,14 @@ private val releaseNotesRenderer = HtmlRenderer.builder()
 
 private fun renderMarkdownHtml(
     markdown: String,
-    bodyTextColor: String
+    bodyTextColor: String,
+    linkTextColor: String,
+    underlineLinks: Boolean
 ): String {
     val strongTextColor = if (bodyTextColor == "#FFFFFF") "#FFFFFF" else "#E8EEF4"
     val quoteTextColor = if (bodyTextColor == "#FFFFFF") "#FFFFFF" else "#9BAAB7"
     val codeTextColor = if (bodyTextColor == "#FFFFFF") "#FFFFFF" else "#E8EEF4"
+    val linkTextDecoration = if (underlineLinks) "underline" else "none"
     val content = releaseNotesRenderer.render(
         releaseNotesParser.parse(markdown.ifBlank { "No release notes were provided." })
     )
@@ -52,7 +55,7 @@ private fun renderMarkdownHtml(
             code { padding: 2px 5px; }
             pre { padding: 12px; white-space: pre-wrap; }
             blockquote { margin: 12px 0; padding-left: 12px; border-left: 2px solid #536578; color: $quoteTextColor; }
-            a { color: #91A1FF; text-decoration: none; }
+            a { color: $linkTextColor; text-decoration: $linkTextDecoration; }
             hr { border: 0; border-top: 1px solid #293644; margin: 18px 0; }
             img { max-width: 100%; }
           </style>
@@ -67,9 +70,16 @@ internal fun MarkdownPreview(
     markdown: String,
     modifier: Modifier = Modifier,
     maxHeight: Dp = 320.dp,
-    bodyTextColor: String = "#B1BECA"
+    bodyTextColor: String = "#B1BECA",
+    linkTextColor: String = "#91A1FF",
+    underlineLinks: Boolean = false
 ) {
-    val markdownHtml = renderMarkdownHtml(markdown, bodyTextColor)
+    val markdownHtml = renderMarkdownHtml(
+        markdown = markdown,
+        bodyTextColor = bodyTextColor,
+        linkTextColor = linkTextColor,
+        underlineLinks = underlineLinks
+    )
 
     AndroidView(
         modifier = modifier
