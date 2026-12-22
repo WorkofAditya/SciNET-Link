@@ -1,11 +1,11 @@
 # SciNET Link Link Peer Mesh Protocol
 
-SciNET Link is a local-network peer mesh. Every running Android installation is both a server and a client. Peers discover one another over mDNS and open a direct WebSocket for mesh control and radio audio. File contents use a separate direct HTTP binary channel.
+SciNET Link is a local-network peer mesh. Every running Android installation is both a server and a client. Devices first discover peers by scanning bounded private IPv4 subnets; mDNS/DNS-SD runs as a secondary discovery path after the initial subnet scan. Peers open a direct WebSocket for mesh control and radio audio. File contents use a separate direct HTTP binary channel.
 
 ## Current capabilities
 
 - Stable per-installation device identity.
-- mDNS / DNS-SD discovery on the local network.
+- Primary discovery through bounded private IPv4 subnet scans, with mDNS / DNS-SD as a secondary discovery path.
 - Embedded HTTP and WebSocket server on TCP port 8765.
 - Direct, full-duplex peer WebSockets for identity, topology, text messages and transfer control.
 - Topology exchange and direct-link status.
@@ -24,9 +24,11 @@ Show QR shares the device's current local IPv4 address over Wi-Fi or Ethernet. A
 
 ## Discovery and connection
 
-Each node advertises DNS-SD service type `_scinet._tcp.` on port 8765. TXT attributes contain its stable ID, display name, platform, protocol version and WebSocket path.
+Primary discovery starts as soon as the local peer server is ready. Each node scans its connected private Wi-Fi / Ethernet subnets for SciNET peers on TCP port 8765, validates the returned device ID and protocol version, and repeats the scan every 10 seconds. The first complete subnet scan runs before mDNS registration or browsing starts.
 
-For each pair of device IDs, only the lexicographically lower ID opens the WebSocket. This deterministic rule avoids duplicate connections. The WebSocket begins with a versioned `hello` and `welcome` exchange, then carries heartbeats and topology snapshots.
+After that initial scan, each node also advertises DNS-SD service type `_scinet._tcp.` on port 8765 and browses for the same service as a secondary discovery path. TXT attributes contain its stable ID, display name, platform, protocol version and WebSocket path. mDNS can discover peers that the subnet scan does not reach, but it does not hold up primary subnet discovery.
+
+A node opens the outbound WebSocket as soon as it first discovers a peer. The other node accepts that inbound connection, even if it later discovers the same peer locally. If both nodes begin dialing before either handshake completes, the lexicographically lower device ID keeps its outbound socket and the higher ID accepts it. This tie-breaker is used only for simultaneous-dial collisions. The WebSocket begins with a versioned `hello` and `welcome` exchange, then carries heartbeats and topology snapshots.
 
 Protocol version 2 is required. Version 1 peers are not compatible with file transfer and are ignored by discovery.
 

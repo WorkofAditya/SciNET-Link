@@ -2,6 +2,10 @@
 
 ### Added
 
+- [`2f5077d`](https://github.com/WorkofAditya/SciNET-Link/commit/2f5077da0c9c843cba76d60ea7d7f3ef11f47b41), [`a9e1779`](https://github.com/WorkofAditya/SciNET-Link/commit/a9e1779b91764dde60c91045a27e312175a3136c), [`6311911`](https://github.com/WorkofAditya/SciNET-Link/commit/6311911be2336146b238bdaafe39b0e656b21d04) Add a full-screen broadcast conversation using the existing chat interface. Text, file and recorded voice messages are sent to all currently connected devices.
+
+- [`c55b31d`](https://github.com/WorkofAditya/SciNET-Link/commit/c55b31d74a682e0b0a218d1b2da060188a465a39) Add self-device actions: Added a four-action menu for broadcast, SciNET Drop, APK sharing and device rename, using the existing peer-device bottom sheet and animations. Device names are saved on the device and shared with connected peers.
+
 - [`6e0f0c4`](https://github.com/WorkofAditya/SciNET-Link/commit/6e0f0c42921867b7781089348018c88d55876b09) Update About screen and in-app changelog: Added the tagline "Beyond the noise of networks, connection finds its own way." beneath the SciNET-Link name on the About page, using the version number's secondary text color, and placed the version number directly below it.
 
 - [`6e0f0c4`](https://github.com/WorkofAditya/SciNET-Link/commit/6e0f0c42921867b7781089348018c88d55876b09) Update About screen and in-app changelog: Added an animated in-app changelog bottom sheet that slides up from the bottom of the screen. It loads the repository's CHANGELOG.md directly and displays it as formatted Markdown by reusing the existing CommonMark preview used for release notes. Added loading and error states, retry support, and dismissal through the close button, back button, or tapping the backdrop.
@@ -19,11 +23,32 @@
 
 ### Changed
 
+- [`f18f51d`](https://github.com/WorkofAditya/SciNET-Link/commit/f18f51ded72cc8012b0e1da08598716324547ec1): Start bounded private-subnet scanning immediately as the primary discovery path. Defer mDNS registration and browsing until the first complete subnet scan finishes, then keep mDNS active as secondary discovery.
+- [`1537ea2`](https://github.com/WorkofAditya/SciNET-Link/commit/1537ea2b62c563b45fc19563fc2921d6c0db664e): Make LAN peers initiate an outbound connection immediately when first discovered locally. Accept the first inbound connection when the peer has not already started dialing; use peer-ID ordering only to resolve a simultaneous-dial collision.
+
+- [`4fd3fa6`](https://github.com/WorkofAditya/SciNET-Link/commit/4fd3fa6018840da75df3af352ce815688b4722a9) Restore the developer tile's original dimensions and padding, reducing only the gap between the name and handle.
+
+- [`c55b31d`](https://github.com/WorkofAditya/SciNET-Link/commit/c55b31d74a682e0b0a218d1b2da060188a465a39) Refine the developer profile row and local-device actions: Tightened the name/handle spacing and vertically centered both labels. Tapping the local device now opens the same bottom-sheet style and animation used for other devices; logs are kept only in memory for the current launch.
+
 - [`6e0f0c4`](https://github.com/WorkofAditya/SciNET-Link/commit/6e0f0c42921867b7781089348018c88d55876b09) Update About screen and in-app changelog: Simplified the developer section to show only "Adityasinh Sodha" and "@WorkofAditya", removing the visible GitHub URL while retaining the existing profile-card interaction.
 
 - [`a60e6be`](https://github.com/WorkofAditya/SciNET-Link/commit/a60e6be44873d43372ea3a23db9fa4e062c2f3cd), [`933e104`](https://github.com/WorkofAditya/SciNET-Link/commit/933e1040fd59d3892d3f49da8e4e761c8cc959d1) Reduce mesh help button size: Reduced the circular help button from 36 dp to 20 dp.
 - [`0316a32`](https://github.com/WorkofAditya/SciNET-Link/commit/0316a3299901741b28783ef83d4f399867f24f73) Reposition mesh mode control and add help button: Moved the Mesh Transfer / Mesh Radio control to the upper-left and added a circular help button at the upper-right, using the same accent fill as the Show QR button.
 - [`bbcf030`](https://github.com/WorkofAditya/SciNET-Link/commit/bbcf030e056114b3041c6442a24d7405860912ff) Updated headings and improved instructions for connecting devices, file sharing, and messaging features.
+
+### Fixed
+
+- [`844aa88`](https://github.com/WorkofAditya/SciNET-Link/commit/844aa8869ccf72d28bf5fed36510258327c2f2f2) Pass the broadcast chat payload as a `JSONObject` to the peer sender, fixing the Kotlin compile error.
+- [`45d8c12`](https://github.com/WorkofAditya/SciNET-Link/commit/45d8c12b3162b122869a6436981ad7bfd2b92ad4), [`6311911`](https://github.com/WorkofAditya/SciNET-Link/commit/6311911be2336146b238bdaafe39b0e656b21d04), [`7c10c1e`](https://github.com/WorkofAditya/SciNET-Link/commit/7c10c1e48f4422d438e9f7fe6628f45042ef59c8) Keep sent and received broadcast messages, file offers and voice messages together in the broadcast conversation.
+
+- [`c55b31d`](https://github.com/WorkofAditya/SciNET-Link/commit/c55b31d74a682e0b0a218d1b2da060188a465a39) Keep network logs launch-specific: Removed disk persistence and clear the in-memory log buffer when a new app session starts, so a fresh launch does not show entries from an earlier session.
+
+### Removed
+
+- [`2f5077d`](https://github.com/WorkofAditya/SciNET-Link/commit/2f5077da0c9c843cba76d60ea7d7f3ef11f47b41) Remove the one-off broadcast message popup. The Broadcast action now opens the full chat interface.
+
+- [`c55b31d`](https://github.com/WorkofAditya/SciNET-Link/commit/c55b31d74a682e0b0a218d1b2da060188a465a39) Removed the separate tap, long-press and double-tap actions from the local device node. Its actions now live in the self-device menu.
+
 
 ## [0.5.0] - 2026-12-03
 

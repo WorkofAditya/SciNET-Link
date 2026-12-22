@@ -29,11 +29,12 @@ internal class PeerSessionRegistry {
 
     companion object {
         /**
-         * The lower ID is the only side allowed to open a socket. This gives
-         * both devices the same answer even when discovery arrives at different
-         * times or both devices see each other simultaneously.
+         * Used only when both peers already have an outbound attempt in progress.
+         * The lower ID keeps its outbound socket while the higher ID accepts it,
+         * ensuring both devices retain the same connection during a dial collision.
+         * Normal LAN initiation follows the first local discovery event.
          */
-        fun shouldInitiate(localId: String, remoteId: String): Boolean =
+        fun prefersOutboundOnSimultaneousDial(localId: String, remoteId: String): Boolean =
             localId.isNotBlank() && remoteId.isNotBlank() && localId < remoteId
     }
 
@@ -70,23 +71,16 @@ internal class PeerSessionRegistry {
 
     fun markDiscovered(peerId: String): Boolean {
         if (peerId.isBlank()) return false
-        while (true) {
-            val current = sessions[peerId]
-            if (current != null && current.state != State.DISCOVERED) return false
-            val discovered = Session(
-                peerId = peerId,
-                token = current?.token ?: tokens.incrementAndGet(),
-                direction = Direction.OUTBOUND,
-                state = State.DISCOVERED,
-                changedAt = System.currentTimeMillis(),
-                failures = current?.failures ?: 0
-            )
-            if (current == null) {
-                if (sessions.putIfAbsent(peerId, discovered) == null) return true
-            } else if (sessions.replace(peerId, current, discovered)) {
-                return true
-            }
-        }
+        val discovered = Session(
+            peerId = peerId,
+            token = tokens.incrementAndGet(),
+            direction = Direction.OUTBOUND,
+            state = State.DISCOVERED,
+            changedAt = System.currentTimeMillis()
+        )
+        // Keep the first discovery record. Repeated mDNS/scan results must not
+        // reset the discovery event or replace a connection attempt in progress.
+        return sessions.putIfAbsent(peerId, discovered) == null
     }
 
     fun forget(peerId: String): Boolean {
@@ -103,8 +97,8 @@ internal class PeerSessionRegistry {
     }
 
     /**
-     * An inbound connection may replace an unfinished outbound attempt only
-     * after the caller has applied the deterministic ID arbitration rule.
+     * An inbound connection may replace an unfinished outbound attempt after
+     * the caller has resolved any simultaneous-dial collision.
      */
     fun takeOver(peerId: String, direction: Direction): Session? {
         if (peerId.isBlank()) return null

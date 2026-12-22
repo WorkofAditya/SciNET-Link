@@ -143,6 +143,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NetworkLogStore.startSession(applicationContext)
         pendingChatPeerId = intent.getStringExtra(EXTRA_OPEN_CHAT_PEER_ID)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -241,8 +242,6 @@ private fun MeshGraphScreen(
     var messagePulses by remember { mutableStateOf(emptyList<MessagePulse>()) }
     var meshTransferActivities by remember { mutableStateOf(emptyList<MeshTransferActivity>()) }
     var pendingFilePeer by remember { mutableStateOf<PeerTarget?>(null) }
-    var messageTarget by remember { mutableStateOf<PeerTarget?>(null) }
-    var messageDraft by remember { mutableStateOf("") }
     var pendingFileBroadcast by remember { mutableStateOf(false) }
     var dropSession by remember { mutableStateOf<SciNETDropSession?>(null) }
     var dropQrVisible by remember { mutableStateOf(false) }
@@ -250,6 +249,9 @@ private fun MeshGraphScreen(
     var aboutVisible by remember { mutableStateOf(false) }
     var apkShareSession by remember { mutableStateOf<ApkShareSession?>(null) }
     var selectedPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
+    var selfDeviceActionsVisible by remember { mutableStateOf(false) }
+    var renameDeviceDialogVisible by remember { mutableStateOf(false) }
+    var selfDeviceNameDraft by remember { mutableStateOf("") }
     var activeConversation by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var pendingFolderPeer by remember { mutableStateOf<PeerConnectionInfo?>(null) }
     var pendingNotifications by remember { mutableStateOf(emptyList<ChatMessage>()) }
@@ -591,10 +593,18 @@ private fun MeshGraphScreen(
     }
     val radioState by RadioManager.state.collectAsState()
     val selfId = topology.optString("selfId")
+    val selfDeviceName = nodes.firstOrNull {
+        it.optString("id") == selfId || it.optBoolean("self")
+    }?.optString("name")?.ifBlank { PeerNetworkState.localDeviceName }
+        ?: PeerNetworkState.localDeviceName
     val visibleTransfers = if (isRadioMode) emptyList() else transfers.filter { it.status != "offered" }.takeLast(3)
     val offeredFile = if (isRadioMode) null else transfers.firstOrNull {
         it.direction == "incoming" && it.status == "offered" &&
-            (!it.isChatMessage || it.peerId != activeConversation?.id)
+            (!it.isChatMessage || (
+                it.peerId != activeConversation?.id &&
+                    !(activeConversation?.id == ChatStore.BROADCAST_CONVERSATION_ID &&
+                        it.peerName.startsWith("Broadcast · "))
+                ))
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -609,22 +619,7 @@ private fun MeshGraphScreen(
             accentColor = MaterialTheme.colorScheme.primary,
             onPeerTap = { peer ->
                 if (peer.isSelf) {
-                    if (isRadioMode) {
-                        val toggleBroadcast = {
-                            if (!RadioManager.toggleBroadcast()) {
-                                Toast.makeText(
-                                    context,
-                                    "End the current radio session first",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                        if (radioState.broadcasting) toggleBroadcast()
-                        else withMicrophonePermission(toggleBroadcast)
-                    } else {
-                        pendingFileBroadcast = true
-                        filePicker.launch(arrayOf("*/*"))
-                    }
+                    selfDeviceActionsVisible = true
                 } else {
                     selectedPeer = PeerNetworkState.connectionInfo(peer.id)
                     if (selectedPeer == null) {
@@ -634,17 +629,6 @@ private fun MeshGraphScreen(
             },
             onPeerLongPress = { peer ->
                 activeConversation = PeerNetworkState.connectionInfo(peer.id)
-            },
-            onSelfLongPress = {
-                messageTarget = PeerTarget(selfId, "All connected devices", isSelf = true)
-                messageDraft = ""
-            },
-            onSelfDoubleTap = {
-                runCatching { ApkBootstrap.create(context) }
-                    .onSuccess { apkShareSession = it }
-                    .onFailure {
-                        Toast.makeText(context, "Could not prepare SciNET APK: ${it.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
-                    }
             }
         )
 
@@ -799,10 +783,12 @@ private fun MeshGraphScreen(
         }
 
         if (activeConversation != null) {
+            val broadcastToAll = activeConversation!!.id == ChatStore.BROADCAST_CONVERSATION_ID
             ConversationScreen(
                 peer = activeConversation!!,
                 onBack = { activeConversation = null },
-                allowAttachments = !isRadioMode
+                allowAttachments = broadcastToAll || !isRadioMode,
+                broadcastToAll = broadcastToAll
             )
         }
 
@@ -1007,6 +993,90 @@ private fun MeshGraphScreen(
         )
     }
 
+    if (selfDeviceActionsVisible) {
+        SelfDeviceActionSheet(
+            deviceName = selfDeviceName,
+            onDismiss = { selfDeviceActionsVisible = false },
+            onBroadcast = {
+                selfDeviceActionsVisible = false
+                if (isRadioMode) onModeChange(false)
+                activeConversation = PeerConnectionInfo(
+                    id = ChatStore.BROADCAST_CONVERSATION_ID,
+                    name = "All connected devices",
+                    ipAddress = "",
+                    latencyMs = -1L
+                )
+            },
+            onShareDrop = {
+                selfDeviceActionsVisible = false
+                if (isRadioMode) {
+                    Toast.makeText(
+                        context,
+                        "Switch to Mesh Transfer to share files.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    pendingFileBroadcast = true
+                    filePicker.launch(arrayOf("*/*"))
+                }
+            },
+            onShareApk = {
+                selfDeviceActionsVisible = false
+                runCatching { ApkBootstrap.create(context) }
+                    .onSuccess { apkShareSession = it }
+                    .onFailure {
+                        Toast.makeText(
+                            context,
+                            "Could not prepare SciNET APK: ${it.message ?: "unknown error"}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+            },
+            onRename = {
+                selfDeviceActionsVisible = false
+                selfDeviceNameDraft = selfDeviceName
+                renameDeviceDialogVisible = true
+            }
+        )
+    }
+
+    if (renameDeviceDialogVisible) {
+        AlertDialog(
+            onDismissRequest = { renameDeviceDialogVisible = false },
+            title = { Text("Rename device") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "This name is shown to other connected SciNET devices.",
+                        color = LabelColor
+                    )
+                    OutlinedTextField(
+                        value = selfDeviceNameDraft,
+                        onValueChange = { selfDeviceNameDraft = it.take(40) },
+                        singleLine = true,
+                        label = { Text("Device name") }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = selfDeviceNameDraft.trim().isNotEmpty(),
+                    onClick = {
+                        val newName = selfDeviceNameDraft.trim()
+                        requestLocalDeviceRename(context, newName)
+                        renameDeviceDialogVisible = false
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameDeviceDialogVisible = false }) { Text("Cancel") }
+            },
+            containerColor = Color(0xFF121923),
+            titleContentColor = LocalNodeColor,
+            textContentColor = LabelColor
+        )
+    }
+
     if (selectedPeer != null) {
         val peer = selectedPeer!!
         DeviceActionSheet(
@@ -1086,50 +1156,6 @@ private fun MeshGraphScreen(
             text = { Text("Waiting for the other device to accept.", color = LabelColor) },
             confirmButton = {
                 TextButton(onClick = { RadioManager.stopCurrentSession() }) { Text("Cancel request") }
-            },
-            containerColor = Color(0xFF121923),
-            titleContentColor = LocalNodeColor,
-            textContentColor = LabelColor
-        )
-    }
-
-    if (messageTarget != null) {
-        val target = messageTarget!!
-        AlertDialog(
-            onDismissRequest = { messageTarget = null },
-            title = {
-                Text(
-                    if (target.isSelf) "Broadcast message" else "Message · " + target.name,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = messageDraft,
-                        onValueChange = { messageDraft = it.take(16000) },
-                        placeholder = { Text("Write a message") },
-                        minLines = 2,
-                        maxLines = 6
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = messageDraft.isNotBlank(),
-                    onClick = {
-                        if (target.isSelf) {
-                            FileTransferManager.sendTextToAll(messageDraft)
-                        } else {
-                            FileTransferManager.sendText(target.id, messageDraft)
-                        }
-                        messageTarget = null
-                    }
-                ) { Text("Send") }
-            },
-            dismissButton = {
-                TextButton(onClick = { messageTarget = null }) { Text("Cancel") }
             },
             containerColor = Color(0xFF121923),
             titleContentColor = LocalNodeColor,
@@ -1277,9 +1303,7 @@ private fun MeshGraph(
     radioLinks: List<JSONObject>,
     accentColor: Color,
     onPeerTap: (PeerTarget) -> Unit,
-    onPeerLongPress: (PeerTarget) -> Unit,
-    onSelfLongPress: () -> Unit,
-    onSelfDoubleTap: () -> Unit
+    onPeerLongPress: (PeerTarget) -> Unit
 ) {
     val density = LocalDensity.current
     val labelSize = with(density) { 11.sp.toPx() }
@@ -1292,8 +1316,6 @@ private fun MeshGraph(
     val currentLabelOffset by rememberUpdatedState(labelOffset)
     val currentOnPeerTap by rememberUpdatedState(onPeerTap)
     val currentOnPeerLongPress by rememberUpdatedState(onPeerLongPress)
-    val currentOnSelfLongPress by rememberUpdatedState(onSelfLongPress)
-    val currentOnSelfDoubleTap by rememberUpdatedState(onSelfDoubleTap)
     var draggedNodePositions by remember { mutableStateOf(emptyMap<String, Offset>()) }
     val currentDraggedNodePositions by rememberUpdatedState(draggedNodePositions)
     var draggedNodeId by remember { mutableStateOf<String?>(null) }
@@ -1389,16 +1411,6 @@ private fun MeshGraph(
             }
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onDoubleTap = { position ->
-                        findNodeAt(
-                            position.x, position.y, currentNodes, currentSelfId,
-                            size.width.toFloat(), size.height.toFloat(),
-                            currentLabelSize, currentPeerRadius, currentLabelOffset,
-                            currentDraggedNodePositions
-                        )?.let { target ->
-                            if (target.isSelf) currentOnSelfDoubleTap() else currentOnPeerTap(target)
-                        }
-                    },
                     onTap = { position ->
                         findNodeAt(
                             position.x, position.y, currentNodes, currentSelfId,
@@ -1413,9 +1425,7 @@ private fun MeshGraph(
                             size.width.toFloat(), size.height.toFloat(),
                             currentLabelSize, currentPeerRadius, currentLabelOffset,
                             currentDraggedNodePositions
-                        )?.let { target ->
-                            if (target.isSelf) currentOnSelfLongPress() else currentOnPeerLongPress(target)
-                        }
+                        )?.takeUnless { it.isSelf }?.let(currentOnPeerLongPress)
                     }
                 )
             }
