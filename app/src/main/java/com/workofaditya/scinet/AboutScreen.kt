@@ -316,8 +316,9 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                             )
                             Text(
                                 text = "Beyond the noise of networks,\nconnection finds its own way.",
-                                color = AboutSecondaryText,
+                                color = Color.White,
                                 fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
                                 lineHeight = 18.sp,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(horizontal = 8.dp)
@@ -774,7 +775,8 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .weight(1f),
-                                        maxHeight = (sheetMaxHeight - 112.dp).coerceAtLeast(180.dp)
+                                        maxHeight = (sheetMaxHeight - 112.dp).coerceAtLeast(180.dp),
+                                        bodyTextColor = "#FFFFFF"
                                     )
                                 }
 
@@ -784,7 +786,8 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .weight(1f),
-                                        maxHeight = (sheetMaxHeight - 112.dp).coerceAtLeast(180.dp)
+                                        maxHeight = (sheetMaxHeight - 112.dp).coerceAtLeast(180.dp),
+                                        bodyTextColor = "#FFFFFF"
                                     )
                                 }
                             }
