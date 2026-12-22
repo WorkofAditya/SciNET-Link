@@ -399,33 +399,125 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                             ) {
                                 Column {
                                     AboutActionRow(
+                                        icon = Icons.Outlined.Code,
+                                        title = "GitHub",
+                                        description = "Browse the source code and repository",
+                                        onClick = { openAboutUrl(context, GITHUB_REPOSITORY_URL) }
+                                    )
+                                    AboutRowDivider()
+                                    AboutActionRow(
                                         icon = Icons.Outlined.BugReport,
                                         title = "Issues / Features",
+                                        description = "Report a bug or suggest an improvement",
                                         onClick = { openAboutUrl(context, ISSUES_URL) }
-                                    )
-                                    AboutRowDivider()
-                                    AboutActionRow(
-                                        icon = Icons.Outlined.Policy,
-                                        title = "License",
-                                        onClick = { openAboutUrl(context, LICENSE_URL) }
-                                    )
-                                    AboutRowDivider()
-                                    AboutActionRow(
-                                        icon = Icons.Outlined.ListAlt,
-                                        title = "Logs",
-                                        trailingIcon = Icons.Outlined.ChevronRight,
-                                        onClick = { activeSheet = AboutSheet.LOGS }
                                     )
                                     AboutRowDivider()
                                     AboutActionRow(
                                         icon = Icons.Outlined.History,
                                         title = "Changelog",
+                                        description = "Read release notes and recent changes",
                                         trailingIcon = Icons.Outlined.ChevronRight,
                                         onClick = { activeSheet = AboutSheet.CHANGELOG }
+                                    )
+                                    AboutRowDivider()
+                                    AboutActionRow(
+                                        icon = Icons.Outlined.Policy,
+                                        title = "License",
+                                        description = "View the license, copyright and trademark terms",
+                                        trailingIcon = Icons.Outlined.ChevronRight,
+                                        onClick = { activeSheet = AboutSheet.LICENSES }
                                     )
                                 }
                             }
                         }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "APPLICATION",
+                                color = AboutSecondaryText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.2.sp
+                            )
+
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, AboutBorder, panelShape),
+                                shape = panelShape,
+                                color = AboutPanel
+                            ) {
+                                Column {
+                                    AboutActionRow(
+                                        icon = Icons.Outlined.SystemUpdateAlt,
+                                        title = if (availableUpdate != null) "Download new version" else "App version",
+                                        description = when {
+                                            updateCheckLoading -> "Checking for updates…"
+                                            availableUpdate != null -> "Version ${availableUpdate!!.version} is available. Tap to download."
+                                            updateCheckMessage != null -> updateCheckMessage.orEmpty()
+                                            else -> "Installed v$version · Tap to check for updates"
+                                        },
+                                        trailingIcon = Icons.Outlined.ChevronRight,
+                                        onClick = {
+                                            val update = availableUpdate
+                                            if (update != null) {
+                                                runCatching {
+                                                    AppUpdateManager.openDownloadInBrowser(context, update)
+                                                }.onFailure { error ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        error.message ?: "Could not open the APK download.",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                }
+                                            } else if (!updateCheckLoading) {
+                                                coroutineScope.launch {
+                                                    updateCheckLoading = true
+                                                    updateCheckMessage = null
+                                                    when (val result = withContext(Dispatchers.IO) {
+                                                        AppUpdateManager.checkForUpdateStatus(context)
+                                                    }) {
+                                                        is AppUpdateCheckResult.UpdateAvailable -> {
+                                                            availableUpdate = result.update
+                                                        }
+                                                        AppUpdateCheckResult.UpToDate -> {
+                                                            availableUpdate = null
+                                                            updateCheckMessage = "You're up to date · v$version"
+                                                        }
+                                                        is AppUpdateCheckResult.Failed -> {
+                                                            availableUpdate = null
+                                                            updateCheckMessage = result.message
+                                                        }
+                                                    }
+                                                    updateCheckLoading = false
+                                                }
+                                            }
+                                        }
+                                    )
+                                    AboutRowDivider()
+                                    AboutActionRow(
+                                        icon = Icons.Outlined.ListAlt,
+                                        title = "Logs",
+                                        description = "View live network diagnostics for this session",
+                                        trailingIcon = Icons.Outlined.ChevronRight,
+                                        onClick = { activeSheet = AboutSheet.LOGS }
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "© 2026 Adityasinh Sodha. All rights reserved.",
+                            color = AboutSecondaryText,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp)
+                        )
                     }
                 }
 
@@ -491,7 +583,7 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = if (activeSheet == AboutSheet.LOGS) "Network Logs" else "SciNET-Link Changelog",
+                                    text = sheetTitle,
                                     color = AboutPrimaryText,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -519,7 +611,16 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                             )
                                         }
                                     }
-                                    IconButton(onClick = { activeSheet = null }) {
+                                    IconButton(
+                                        onClick = {
+                                            activeSheet = when (activeSheet) {
+                                                AboutSheet.LICENSE,
+                                                AboutSheet.COPYRIGHT,
+                                                AboutSheet.TRADEMARKS -> AboutSheet.LICENSES
+                                                else -> null
+                                            }
+                                        }
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Close,
                                             contentDescription = "Close sheet",
