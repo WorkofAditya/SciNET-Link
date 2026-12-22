@@ -25,7 +25,13 @@ private val releaseNotesRenderer = HtmlRenderer.builder()
     .escapeHtml(true)
     .build()
 
-private fun renderMarkdownHtml(markdown: String): String {
+private fun renderMarkdownHtml(
+    markdown: String,
+    bodyTextColor: String
+): String {
+    val strongTextColor = if (bodyTextColor == "#FFFFFF") "#FFFFFF" else "#E8EEF4"
+    val quoteTextColor = if (bodyTextColor == "#FFFFFF") "#FFFFFF" else "#9BAAB7"
+    val codeTextColor = if (bodyTextColor == "#FFFFFF") "#FFFFFF" else "#E8EEF4"
     val content = releaseNotesRenderer.render(
         releaseNotesParser.parse(markdown.ifBlank { "No release notes were provided." })
     )
@@ -35,17 +41,17 @@ private fun renderMarkdownHtml(markdown: String): String {
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <style>
-            body { font-family: sans-serif; font-size: 15px; line-height: 1.58; color: #B1BECA; margin: 0; padding: 0 1px 24px; overflow-wrap: anywhere; background: transparent; }
+            body { font-family: sans-serif; font-size: 15px; line-height: 1.58; color: $bodyTextColor; margin: 0; padding: 0 1px 24px; overflow-wrap: anywhere; background: transparent; }
             h1, h2, h3, h4 { color: #F0F4F8; font-weight: 600; line-height: 1.3; margin: 22px 0 10px; }
             h1 { font-size: 1.42em; } h2 { font-size: 1.22em; } h3 { font-size: 1.08em; }
             p { margin: 8px 0 12px; }
             ul, ol { padding-left: 22px; margin: 8px 0 16px; }
             li { margin: 7px 0; padding-left: 2px; }
-            strong { color: #E8EEF4; font-weight: 600; }
-            pre, code { background: #17212C; color: #E8EEF4; border-radius: 5px; }
+            strong { color: $strongTextColor; font-weight: 600; }
+            pre, code { background: #17212C; color: $codeTextColor; border-radius: 5px; }
             code { padding: 2px 5px; }
             pre { padding: 12px; white-space: pre-wrap; }
-            blockquote { margin: 12px 0; padding-left: 12px; border-left: 2px solid #536578; color: #9BAAB7; }
+            blockquote { margin: 12px 0; padding-left: 12px; border-left: 2px solid #536578; color: $quoteTextColor; }
             a { color: #91A1FF; text-decoration: none; }
             hr { border: 0; border-top: 1px solid #293644; margin: 18px 0; }
             img { max-width: 100%; }
@@ -60,9 +66,10 @@ private fun renderMarkdownHtml(markdown: String): String {
 internal fun MarkdownPreview(
     markdown: String,
     modifier: Modifier = Modifier,
-    maxHeight: Dp = 320.dp
+    maxHeight: Dp = 320.dp,
+    bodyTextColor: String = "#B1BECA"
 ) {
-    val markdownHtml = renderMarkdownHtml(markdown)
+    val markdownHtml = renderMarkdownHtml(markdown, bodyTextColor)
 
     AndroidView(
         modifier = modifier
