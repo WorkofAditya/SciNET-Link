@@ -26,7 +26,7 @@ Show QR shares the device's current local IPv4 address over Wi-Fi or Ethernet. A
 
 Each node advertises DNS-SD service type `_scinet._tcp.` on port 8765. TXT attributes contain its stable ID, display name, platform, protocol version and WebSocket path.
 
-For each pair of device IDs, only the lexicographically lower ID opens the WebSocket. This deterministic rule avoids duplicate connections. The WebSocket begins with a versioned `hello` and `welcome` exchange, then carries heartbeats and topology snapshots.
+A node opens the outbound WebSocket as soon as it first discovers a peer. The other node accepts that inbound connection, even if it later discovers the same peer locally. If both nodes begin dialing before either handshake completes, the lexicographically lower device ID keeps its outbound socket and the higher ID accepts it. This tie-breaker is used only for simultaneous-dial collisions. The WebSocket begins with a versioned `hello` and `welcome` exchange, then carries heartbeats and topology snapshots.
 
 Protocol version 2 is required. Version 1 peers are not compatible with file transfer and are ignored by discovery.
 

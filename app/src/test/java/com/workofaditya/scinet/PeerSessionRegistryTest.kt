@@ -11,11 +11,21 @@ import java.util.concurrent.Executors
 
 class PeerSessionRegistryTest {
     @Test
-    fun lowerDeviceIdIsTheOnlyDialer() {
-        assertTrue(PeerSessionRegistry.shouldInitiate("a-device", "b-device"))
-        assertFalse(PeerSessionRegistry.shouldInitiate("b-device", "a-device"))
-        assertFalse(PeerSessionRegistry.shouldInitiate("same", "same"))
-        assertFalse(PeerSessionRegistry.shouldInitiate("", "remote"))
+    fun lowerDeviceIdWinsOnlyAsTheSimultaneousDialTieBreaker() {
+        assertTrue(PeerSessionRegistry.prefersOutboundOnSimultaneousDial("a-device", "b-device"))
+        assertFalse(PeerSessionRegistry.prefersOutboundOnSimultaneousDial("b-device", "a-device"))
+        assertFalse(PeerSessionRegistry.prefersOutboundOnSimultaneousDial("same", "same"))
+        assertFalse(PeerSessionRegistry.prefersOutboundOnSimultaneousDial("", "remote"))
+    }
+
+    @Test
+    fun repeatedDiscoveryDoesNotReplaceTheFirstDiscoveryRecord() {
+        val registry = PeerSessionRegistry()
+        assertTrue(registry.markDiscovered("peer-1"))
+        val firstDiscovery = registry.current("peer-1")
+
+        assertFalse(registry.markDiscovered("peer-1"))
+        assertEquals(firstDiscovery, registry.current("peer-1"))
     }
 
     @Test

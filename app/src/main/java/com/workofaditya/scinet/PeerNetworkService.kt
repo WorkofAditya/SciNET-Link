@@ -988,32 +988,18 @@ class PeerNetworkService : Service() {
                             return@webSocket
                         }
 
-                        if (!qrPairingAccepted && PeerSessionRegistry.shouldInitiate(deviceId, remoteId)) {
-                            // The remote ID is higher. This side owns the dial, so
-                            // reject the reverse socket and use its address as a
-                            // fallback endpoint if NSD has not resolved it yet.
-                            NetworkLogStore.i("Inbound socket from $remoteId is the non-canonical direction here; this device will initiate the outbound connection")
-                            val endpoint = PeerEndpoint(
-                                id = remoteId,
-                                name = remoteName.ifBlank { "SciNET device" }.take(80),
-                                platform = remotePlatform.ifBlank { "unknown" }.take(24),
-                                host = remoteAddress,
-                                port = advertisedPort,
-                                serviceName = endpoints[remoteId]?.serviceName,
-                                resolvedAt = System.currentTimeMillis()
-                            )
-                            endpoints[remoteId] = endpoint
-                            sessionRegistry.markDiscovered(remoteId)
-                            PeerNetworkState.knownPeers[remoteId] = JSONObject()
-                                .put("id", remoteId)
-                                .put("name", endpoint.name)
-                                .put("platform", endpoint.platform)
-                                .put("host", endpoint.host)
-                                .put("port", endpoint.port)
-                                .put("connected", false)
-                                .put("updatedAt", endpoint.resolvedAt)
-                            scope.launch { startPeerConnection(endpoint) }
-                            close(CloseReason(CloseReason.Codes.NORMAL, "Lower-ID peer must initiate"))
+                        val currentSession = sessionRegistry.current(remoteId)
+                        val localOutboundInProgress =
+                            currentSession?.state == PeerSessionRegistry.State.CONNECTING &&
+                                currentSession.direction == PeerSessionRegistry.Direction.OUTBOUND
+
+                        if (!qrPairingAccepted && localOutboundInProgress &&
+                            PeerSessionRegistry.prefersOutboundOnSimultaneousDial(deviceId, remoteId)
+                        ) {
+                            // Both devices began dialing before either handshake completed.
+                            // Keep one consistent socket direction for this collision only.
+                            NetworkLogStore.i("Rejected simultaneous inbound socket from $remoteId; retaining this device's active outbound attempt (local=$deviceId)")
+                            close(CloseReason(CloseReason.Codes.NORMAL, "Simultaneous dial resolved in favor of local outbound"))
                             return@webSocket
                         }
 
@@ -1023,8 +1009,10 @@ class PeerNetworkService : Service() {
                             return@webSocket
                         }
 
-                        // This is the canonical direction: the lower-ID peer is
-                        // dialing us. Invalidate any obsolete local dial lease.
+                        // The peer's inbound attempt wins unless both sides are
+                        // already dialing. In that collision, the peer-ID tie-breaker
+                        // above ensures both devices retain the same physical socket.
+                        // Cancel any local attempt before taking ownership of the inbound session.
                         connectionJobs[remoteId]?.cancel()
                         sockets.remove(remoteId)?.cancel()
                         val session = sessionRegistry.takeOver(remoteId, PeerSessionRegistry.Direction.INBOUND)
@@ -1998,12 +1986,10 @@ class PeerNetworkService : Service() {
 
     @Synchronized
     private fun startPeerConnection(peer: PeerEndpoint) {
-        // LAN discovery has one deterministic dialer. An explicit QR scan is
-        // the exception: the person scanning is the one who starts that socket.
-        if (peer.transport == "lan" && !PeerSessionRegistry.shouldInitiate(deviceId, peer.id)) {
-            NetworkLogStore.d("Not dialing ${peer.id}: deterministic peer-ID arbitration assigns the outbound dial to the other device (local=$deviceId)")
-            return
-        }
+        // A LAN peer initiates as soon as this device discovers it. The
+        // deterministic peer-ID rule is used only if both devices start dialing
+        // before either inbound handshake can establish the connection.
+        // QR pairing continues to initiate from the device scanning the code.
         if (PeerNetworkState.peers[peer.id]?.optBoolean("connected") == true) {
             NetworkLogStore.d("Not dialing ${peer.id}: peer is already connected")
             return
