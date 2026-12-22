@@ -312,7 +312,7 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                 text = "SciNET-Link",
                                 color = AboutPrimaryText,
                                 fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Black
                             )
                             Text(
                                 text = "Beyond the noise of networks,\nconnection finds its own way.",
@@ -459,7 +459,7 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                             updateCheckLoading -> "Checking for updates…"
                                             availableUpdate != null -> "Version ${availableUpdate!!.version} is available. Tap to download."
                                             updateCheckMessage != null -> updateCheckMessage.orEmpty()
-                                            else -> "Installed v$version · Tap to check for updates"
+                                            else -> "Installed v$version · Tap to check"
                                         },
                                         trailingIcon = Icons.Outlined.ChevronRight,
                                         onClick = {
@@ -638,14 +638,6 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                             .fillMaxWidth()
                                             .weight(1f)
                                     ) {
-                                        Text(
-                                            text = "LIVE · APP NETWORK DIAGNOSTICS",
-                                            color = AboutSecondaryText,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            letterSpacing = 1.1.sp,
-                                            modifier = Modifier.padding(bottom = 10.dp)
-                                        )
                                         LazyColumn(
                                             state = logListState,
                                             modifier = Modifier
@@ -776,7 +768,9 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                             .fillMaxWidth()
                                             .weight(1f),
                                         maxHeight = (sheetMaxHeight - 112.dp).coerceAtLeast(180.dp),
-                                        bodyTextColor = "#FFFFFF"
+                                        bodyTextColor = "#FFFFFF",
+                                        linkTextColor = "#58A6FF",
+                                        underlineLinks = true
                                     )
                                 }
 
