@@ -309,7 +309,7 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                     .clip(RoundedCornerShape(28.dp))
                             )
                             Text(
-                                text = "SciNET-Link™",
+                                text = "SciNET-Link",
                                 color = AboutPrimaryText,
                                 fontSize = 26.sp,
                                 fontWeight = FontWeight.Bold
