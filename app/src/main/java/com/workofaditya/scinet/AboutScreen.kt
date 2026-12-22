@@ -46,11 +46,15 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Copyright
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.ListAlt
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Policy
+import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,14 +96,24 @@ import okhttp3.Request
 import java.io.File
 
 private const val GITHUB_PROFILE_URL = "https://github.com/WorkofAditya"
+private const val GITHUB_REPOSITORY_URL = "https://github.com/WorkofAditya/SciNET-Link"
 private const val GITHUB_AVATAR_URL = "https://avatars.githubusercontent.com/u/167089638?v=4"
 private const val ISSUES_URL = "https://github.com/WorkofAditya/SciNET-Link/issues/new"
-private const val LICENSE_URL = "https://github.com/WorkofAditya/SciNET-Link/blob/main/LICENSE"
 private const val CHANGELOG_RAW_URL = "https://raw.githubusercontent.com/WorkofAditya/SciNET-Link/main/CHANGELOG.md"
+private const val LICENSE_RAW_URL = "https://raw.githubusercontent.com/WorkofAditya/SciNET-Link/main/LICENSE"
+private const val COPYRIGHT_RAW_URL = "https://raw.githubusercontent.com/WorkofAditya/SciNET-Link/main/COPYRIGHT"
+private const val TRADEMARKS_RAW_URL = "https://raw.githubusercontent.com/WorkofAditya/SciNET-Link/main/TRADEMARKS"
 private const val DEVELOPER_AVATAR_CACHE_TTL_MS = 30L * 24L * 60L * 60L * 1000L
 private const val MAX_LOG_DISPLAY_CHARS = 48_000
 
-private enum class AboutSheet { CHANGELOG, LOGS }
+private enum class AboutSheet {
+    CHANGELOG,
+    LOGS,
+    LICENSES,
+    LICENSE,
+    COPYRIGHT,
+    TRADEMARKS
+}
 
 private val AboutBackground = Color(0xFF080B10)
 private val AboutPanel = Color(0xF0111720)
@@ -124,6 +138,13 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
     var changelogMarkdown by remember { mutableStateOf<String?>(null) }
     var changelogError by remember { mutableStateOf<String?>(null) }
     var changelogReloadKey by remember { mutableStateOf(0) }
+    var documentLoading by remember { mutableStateOf(false) }
+    var documentMarkdown by remember { mutableStateOf<String?>(null) }
+    var documentError by remember { mutableStateOf<String?>(null) }
+    var documentReloadKey by remember { mutableStateOf(0) }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var updateCheckLoading by remember { mutableStateOf(false) }
+    var updateCheckMessage by remember { mutableStateOf<String?>(null) }
     var networkLogs by remember { mutableStateOf("") }
     val coroutineScope = rememberCoroutineScope()
     val logListState = rememberLazyListState()
@@ -133,7 +154,12 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
     val sheetMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.74f
 
     BackHandler(enabled = activeSheet != null) {
-        activeSheet = null
+        activeSheet = when (activeSheet) {
+            AboutSheet.LICENSE,
+            AboutSheet.COPYRIGHT,
+            AboutSheet.TRADEMARKS -> AboutSheet.LICENSES
+            else -> null
+        }
     }
 
     LaunchedEffect(activeSheet, changelogReloadKey) {
@@ -151,6 +177,30 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
             } finally {
                 changelogLoading = false
             }
+        }
+    }
+
+    LaunchedEffect(activeSheet, documentReloadKey) {
+        val document = when (activeSheet) {
+            AboutSheet.LICENSE -> "License" to LICENSE_RAW_URL
+            AboutSheet.COPYRIGHT -> "Copyright" to COPYRIGHT_RAW_URL
+            AboutSheet.TRADEMARKS -> "Trademarks" to TRADEMARKS_RAW_URL
+            else -> null
+        } ?: return@LaunchedEffect
+
+        documentLoading = true
+        documentMarkdown = null
+        documentError = null
+        try {
+            documentMarkdown = withContext(Dispatchers.IO) {
+                fetchAboutDocument(document.second, document.first)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            documentError = error.message ?: "Could not load the document."
+        } finally {
+            documentLoading = false
         }
     }
 
@@ -184,6 +234,16 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
         if (activeSheet == AboutSheet.LOGS && displayedLogLines.isNotEmpty()) {
             logListState.scrollToItem(displayedLogLines.lastIndex)
         }
+    }
+
+    val sheetTitle = when (activeSheet) {
+        AboutSheet.LOGS -> "Network Logs"
+        AboutSheet.CHANGELOG -> "SciNET-Link Changelog"
+        AboutSheet.LICENSES -> "Legal documents"
+        AboutSheet.LICENSE -> "License"
+        AboutSheet.COPYRIGHT -> "Copyright"
+        AboutSheet.TRADEMARKS -> "Trademarks"
+        null -> ""
     }
 
     Dialog(
@@ -249,7 +309,7 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                     .clip(RoundedCornerShape(28.dp))
                             )
                             Text(
-                                text = "SciNET-Link",
+                                text = "SciNET-Link™",
                                 color = AboutPrimaryText,
                                 fontSize = 26.sp,
                                 fontWeight = FontWeight.Bold
@@ -261,11 +321,6 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                 lineHeight = 18.sp,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(horizontal = 8.dp)
-                            )
-                            Text(
-                                text = "v$version",
-                                color = AboutSecondaryText,
-                                fontSize = 14.sp
                             )
                         }
 
