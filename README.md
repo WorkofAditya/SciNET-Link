@@ -1,4 +1,27 @@
-# SciNET-Link
+<div align="center">
+  <a href="">
+    <img src="https://github.com/user-attachments/assets/f68526ea-5aa5-4021-a920-bd794e5d33a2" alt="Logo" width="150" height="150">
+  </a>
+ 
+  # SciNET-Link
+
+  <p>
+    Beyond the noise of networks,
+    <br>
+    connection finds its own way.
+    <br> 
+    <b>Developed by <a href="https://github.com/WorkofAditya/">Adityasinh</a></b>
+    <br>
+    <br>
+    <a href="https://github.com/WorkofAditya/SciNET-Link/issues">Report a bug</a>
+    <br />
+    <a href="https://github.com/WorkofAditya/SciNET-Link/issues">Request feature</a>
+  </p>
+</div>
+<br>
+
+
+
 
 SciNET-Link connects Android devices on the same local network. Use it to share files and folders, message other devices, send voice notes, or talk over Mesh Radio. Devices connect directly to one another. There is no central server in the middle of a transfer.
 
