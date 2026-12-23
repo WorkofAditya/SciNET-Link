@@ -224,7 +224,8 @@ internal fun SelfDeviceActionSheet(
     onBroadcast: () -> Unit,
     onShareDrop: () -> Unit,
     onShareApk: () -> Unit,
-    onRename: () -> Unit
+    onRename: () -> Unit,
+    radioMode: Boolean = false
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -261,30 +262,45 @@ internal fun SelfDeviceActionSheet(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    DeviceActionRow(
-                        icon = Icons.Default.Send,
-                        title = "Broadcast",
-                        description = "Send messages and files to all connected devices",
-                        onClick = onBroadcast
-                    )
-                    DeviceActionRow(
-                        icon = Icons.Default.QrCode,
-                        title = "SciNET Drop",
-                        description = "Share files through a QR code",
-                        onClick = onShareDrop
-                    )
-                    DeviceActionRow(
-                        icon = Icons.Default.Android,
-                        title = "Share SciNET Link APK",
-                        description = "Send the app installer to another device",
-                        onClick = onShareApk
-                    )
-                    DeviceActionRow(
-                        icon = Icons.Default.Edit,
-                        title = "Rename device",
-                        description = "Choose how your device appears to others",
-                        onClick = onRename
-                    )
+                    if (radioMode) {
+                        DeviceActionRow(
+                            icon = Icons.Default.Mic,
+                            title = "Broadcast",
+                            description = "Start a live voice broadcast for all connected devices",
+                            onClick = onBroadcast
+                        )
+                        DeviceActionRow(
+                            icon = Icons.Default.Edit,
+                            title = "Rename device",
+                            description = "Choose how your device appears to others",
+                            onClick = onRename
+                        )
+                    } else {
+                        DeviceActionRow(
+                            icon = Icons.Default.Send,
+                            title = "Broadcast",
+                            description = "Send messages and files to all connected devices",
+                            onClick = onBroadcast
+                        )
+                        DeviceActionRow(
+                            icon = Icons.Default.QrCode,
+                            title = "SciNET Drop",
+                            description = "Share files through a QR code",
+                            onClick = onShareDrop
+                        )
+                        DeviceActionRow(
+                            icon = Icons.Default.Android,
+                            title = "Share SciNET Link APK",
+                            description = "Send the app installer to another device",
+                            onClick = onShareApk
+                        )
+                        DeviceActionRow(
+                            icon = Icons.Default.Edit,
+                            title = "Rename device",
+                            description = "Choose how your device appears to others",
+                            onClick = onRename
+                        )
+                    }
                 }
             }
         }

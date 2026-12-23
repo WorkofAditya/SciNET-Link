@@ -2,6 +2,15 @@
 
 ### Added
 
+- [`dc281ac`](https://github.com/WorkofAditya/SciNET-Link/commit/dc281ac071f8b496a16b6df450240f62c45c28ad) **Add dedicated Mesh Radio broadcast menu:** Added a separate two-action self-device menu for Mesh Radio, with a microphone-based Broadcast action and Rename device. Broadcast starts the existing live voice-broadcast session directly instead of opening a chat; Mesh Transfer retains its existing actions.
+
+- [`fb1b93f`](https://github.com/WorkofAditya/SciNET-Link/commit/fb1b93f9f22d2d5bc8ece0662da1c6397f21827b) **Add in-app legal document viewer:** Added a License menu containing the GNU GPL v3.0 licence, Copyright notice and Trademarks notice. Each document is loaded from the repository and displayed inside the app using the existing Markdown preview, with loading, error and retry states.
+
+- [`be8f1ff`](https://github.com/WorkofAditya/SciNET-Link/commit/be8f1fffffe58d88e38fb325e9594e657b8ec3ee) **Add profile development and application actions:** Added a GitHub repository shortcut and reorganised the profile resources into Development and Application sections. Added an app-version action and moved Logs into the Application section. Action rows include matching icons and short descriptions.
+
+- [`87d66b3`](https://github.com/WorkofAditya/SciNET-Link/commit/87d66b3ffbc2bfa310208f28fe6db50eb4ead2ef) **Add explicit app update check status:** Extended the existing update manager to distinguish an available update, an up-to-date installation and a failed check. The existing startup update check and browser-based APK download flow remain in place.
+
+
 - [`2f5077d`](https://github.com/WorkofAditya/SciNET-Link/commit/2f5077da0c9c843cba76d60ea7d7f3ef11f47b41), [`a9e1779`](https://github.com/WorkofAditya/SciNET-Link/commit/a9e1779b91764dde60c91045a27e312175a3136c), [`6311911`](https://github.com/WorkofAditya/SciNET-Link/commit/6311911be2336146b238bdaafe39b0e656b21d04) Add a full-screen broadcast conversation using the existing chat interface. Text, file and recorded voice messages are sent to all currently connected devices.
 
 - [`c55b31d`](https://github.com/WorkofAditya/SciNET-Link/commit/c55b31d74a682e0b0a218d1b2da060188a465a39) Add self-device actions: Added a four-action menu for broadcast, SciNET Drop, APK sharing and device rename, using the existing peer-device bottom sheet and animations. Device names are saved on the device and shared with connected peers.
@@ -22,6 +31,11 @@
 - [`0316a32`](https://github.com/WorkofAditya/SciNET-Link/commit/0316a3299901741b28783ef83d4f399867f24f73) Add Markdown help popup for mesh modes: Added an in-app help popup with a dedicated Markdown guide covering Mesh Transfer and Mesh Radio. The guide is rendered with the same formatting and scrollable WebView presentation as update release notes.
 
 ### Changed
+
+- [`c0e9cb8`](https://github.com/WorkofAditya/SciNET-Link/commit/c0e9cb81f371321d45f98509ca29167c2cd2dc22) **Remove trademark symbol from profile heading:** Display the product name as “SciNET-Link” without the ™ symbol.
+
+- [`69a8c84`](https://github.com/WorkofAditya/SciNET-Link/commit/69a8c84aeea5cba6dbe4654a70b6cddaf68a5550) **Move the installed version into the Application section:** Removed the version number from beneath the app tagline so the version is shown in the App version action.
+
 
 - [`f18f51d`](https://github.com/WorkofAditya/SciNET-Link/commit/f18f51ded72cc8012b0e1da08598716324547ec1): Start bounded private-subnet scanning immediately as the primary discovery path. Defer mDNS registration and browsing until the first complete subnet scan finishes, then keep mDNS active as secondary discovery.
 - [`1537ea2`](https://github.com/WorkofAditya/SciNET-Link/commit/1537ea2b62c563b45fc19563fc2921d6c0db664e): Make LAN peers initiate an outbound connection immediately when first discovered locally. Accept the first inbound connection when the peer has not already started dialing; use peer-ID ordering only to resolve a simultaneous-dial collision.

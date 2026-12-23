@@ -996,16 +996,30 @@ private fun MeshGraphScreen(
     if (selfDeviceActionsVisible) {
         SelfDeviceActionSheet(
             deviceName = selfDeviceName,
+            radioMode = isRadioMode,
             onDismiss = { selfDeviceActionsVisible = false },
             onBroadcast = {
                 selfDeviceActionsVisible = false
-                if (isRadioMode) onModeChange(false)
-                activeConversation = PeerConnectionInfo(
-                    id = ChatStore.BROADCAST_CONVERSATION_ID,
-                    name = "All connected devices",
-                    ipAddress = "",
-                    latencyMs = -1L
-                )
+                if (isRadioMode) {
+                    withMicrophonePermission {
+                        if (RadioManager.state.value.broadcasting) {
+                            Toast.makeText(context, "Voice broadcast is already active.", Toast.LENGTH_SHORT).show()
+                        } else if (!RadioManager.toggleBroadcast()) {
+                            Toast.makeText(
+                                context,
+                                "Could not start the voice broadcast. End the active radio session first.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                } else {
+                    activeConversation = PeerConnectionInfo(
+                        id = ChatStore.BROADCAST_CONVERSATION_ID,
+                        name = "All connected devices",
+                        ipAddress = "",
+                        latencyMs = -1L
+                    )
+                }
             },
             onShareDrop = {
                 selfDeviceActionsVisible = false

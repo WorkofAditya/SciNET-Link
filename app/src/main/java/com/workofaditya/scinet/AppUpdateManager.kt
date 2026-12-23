@@ -29,6 +29,12 @@ internal data class UpdateDownloadResult(
     val alreadyInProgress: Boolean
 )
 
+internal sealed class AppUpdateCheckResult {
+    data class UpdateAvailable(val update: AppUpdateInfo) : AppUpdateCheckResult()
+    object UpToDate : AppUpdateCheckResult()
+    data class Failed(val message: String) : AppUpdateCheckResult()
+}
+
 internal object AppUpdateManager {
     private const val UPDATE_METADATA_URL =
         "https://raw.githubusercontent.com/WorkofAditya/SciNET-Link/main/update.json"
@@ -46,45 +52,67 @@ internal object AppUpdateManager {
         .callTimeout(12, TimeUnit.SECONDS)
         .build()
 
-    fun checkForUpdate(context: Context): AppUpdateInfo? = runCatching {
-        val request = Request.Builder()
-            .url(UPDATE_METADATA_URL)
-            .header("Accept", "application/json")
-            .header("Cache-Control", "no-cache")
-            .header("Pragma", "no-cache")
-            .get()
-            .build()
+    fun checkForUpdate(context: Context): AppUpdateInfo? =
+        (checkForUpdateStatus(context) as? AppUpdateCheckResult.UpdateAvailable)?.update
 
-        httpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@use null
-            val body = response.body?.string() ?: return@use null
-            val json = JSONObject(body)
+    fun checkForUpdateStatus(context: Context): AppUpdateCheckResult {
+        return try {
+            val request = Request.Builder()
+                .url(UPDATE_METADATA_URL)
+                .header("Accept", "application/json")
+                .header("Cache-Control", "no-cache")
+                .header("Pragma", "no-cache")
+                .get()
+                .build()
 
-            val latestVersion = json.optString("version").trim()
-            val downloadUrl = json.optString("downloadUrl").trim()
-            if (!isValidVersion(latestVersion) || !isValidDownloadUrl(downloadUrl)) {
-                return@use null
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@use AppUpdateCheckResult.Failed(
+                        "GitHub returned HTTP ${response.code} while checking for updates."
+                    )
+                }
+
+                val body = response.body?.string()
+                    ?: return@use AppUpdateCheckResult.Failed("GitHub returned an empty update response.")
+                val json = JSONObject(body)
+
+                val latestVersion = json.optString("version").trim()
+                val downloadUrl = json.optString("downloadUrl").trim()
+                if (!isValidVersion(latestVersion) || !isValidDownloadUrl(downloadUrl)) {
+                    return@use AppUpdateCheckResult.Failed("The update information is incomplete or invalid.")
+                }
+
+                val currentVersion = context.packageManager
+                    .getPackageInfo(context.packageName, 0)
+                    .versionName
+                    ?.trim()
+                    .orEmpty()
+                if (currentVersion.isBlank()) {
+                    return@use AppUpdateCheckResult.Failed("Could not read the installed app version.")
+                }
+
+                if (!isNewerVersion(latestVersion, currentVersion)) {
+                    return@use AppUpdateCheckResult.UpToDate
+                }
+
+                AppUpdateCheckResult.UpdateAvailable(
+                    AppUpdateInfo(
+                        version = latestVersion,
+                        releaseName = json.optString("releaseName").ifBlank {
+                            "SciNET Link $latestVersion"
+                        },
+                        releaseNotes = json.optString("releaseNotes"),
+                        downloadUrl = downloadUrl
+                    )
+                )
             }
-
-            val currentVersion = context.packageManager
-                .getPackageInfo(context.packageName, 0)
-                .versionName
-                ?.trim()
-                .orEmpty()
-            if (currentVersion.isBlank() || !isNewerVersion(latestVersion, currentVersion)) {
-                return@use null
-            }
-
-            AppUpdateInfo(
-                version = latestVersion,
-                releaseName = json.optString("releaseName").ifBlank {
-                    "SciNET Link $latestVersion"
-                },
-                releaseNotes = json.optString("releaseNotes"),
-                downloadUrl = downloadUrl
+        } catch (error: Exception) {
+            AppUpdateCheckResult.Failed(
+                error.message?.takeIf { it.isNotBlank() }
+                    ?: "Could not check for updates. Check your connection and try again."
             )
         }
-    }.getOrNull()
+    }
 
     fun openDownloadInBrowser(context: Context, update: AppUpdateInfo) {
         require(isValidDownloadUrl(update.downloadUrl)) {

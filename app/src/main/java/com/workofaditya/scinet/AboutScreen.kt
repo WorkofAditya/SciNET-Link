@@ -46,11 +46,15 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Copyright
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.ListAlt
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Policy
+import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,14 +96,24 @@ import okhttp3.Request
 import java.io.File
 
 private const val GITHUB_PROFILE_URL = "https://github.com/WorkofAditya"
+private const val GITHUB_REPOSITORY_URL = "https://github.com/WorkofAditya/SciNET-Link"
 private const val GITHUB_AVATAR_URL = "https://avatars.githubusercontent.com/u/167089638?v=4"
 private const val ISSUES_URL = "https://github.com/WorkofAditya/SciNET-Link/issues/new"
-private const val LICENSE_URL = "https://github.com/WorkofAditya/SciNET-Link/blob/main/LICENSE"
 private const val CHANGELOG_RAW_URL = "https://raw.githubusercontent.com/WorkofAditya/SciNET-Link/main/CHANGELOG.md"
+private const val LICENSE_RAW_URL = "https://raw.githubusercontent.com/WorkofAditya/SciNET-Link/main/LICENSE"
+private const val COPYRIGHT_RAW_URL = "https://raw.githubusercontent.com/WorkofAditya/SciNET-Link/main/COPYRIGHT"
+private const val TRADEMARKS_RAW_URL = "https://raw.githubusercontent.com/WorkofAditya/SciNET-Link/main/TRADEMARKS"
 private const val DEVELOPER_AVATAR_CACHE_TTL_MS = 30L * 24L * 60L * 60L * 1000L
 private const val MAX_LOG_DISPLAY_CHARS = 48_000
 
-private enum class AboutSheet { CHANGELOG, LOGS }
+private enum class AboutSheet {
+    CHANGELOG,
+    LOGS,
+    LICENSES,
+    LICENSE,
+    COPYRIGHT,
+    TRADEMARKS
+}
 
 private val AboutBackground = Color(0xFF080B10)
 private val AboutPanel = Color(0xF0111720)
@@ -124,6 +138,13 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
     var changelogMarkdown by remember { mutableStateOf<String?>(null) }
     var changelogError by remember { mutableStateOf<String?>(null) }
     var changelogReloadKey by remember { mutableStateOf(0) }
+    var documentLoading by remember { mutableStateOf(false) }
+    var documentMarkdown by remember { mutableStateOf<String?>(null) }
+    var documentError by remember { mutableStateOf<String?>(null) }
+    var documentReloadKey by remember { mutableStateOf(0) }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var updateCheckLoading by remember { mutableStateOf(false) }
+    var updateCheckMessage by remember { mutableStateOf<String?>(null) }
     var networkLogs by remember { mutableStateOf("") }
     val coroutineScope = rememberCoroutineScope()
     val logListState = rememberLazyListState()
@@ -133,7 +154,12 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
     val sheetMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.74f
 
     BackHandler(enabled = activeSheet != null) {
-        activeSheet = null
+        activeSheet = when (activeSheet) {
+            AboutSheet.LICENSE,
+            AboutSheet.COPYRIGHT,
+            AboutSheet.TRADEMARKS -> AboutSheet.LICENSES
+            else -> null
+        }
     }
 
     LaunchedEffect(activeSheet, changelogReloadKey) {
@@ -151,6 +177,30 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
             } finally {
                 changelogLoading = false
             }
+        }
+    }
+
+    LaunchedEffect(activeSheet, documentReloadKey) {
+        val document = when (activeSheet) {
+            AboutSheet.LICENSE -> "License" to LICENSE_RAW_URL
+            AboutSheet.COPYRIGHT -> "Copyright" to COPYRIGHT_RAW_URL
+            AboutSheet.TRADEMARKS -> "Trademarks" to TRADEMARKS_RAW_URL
+            else -> null
+        } ?: return@LaunchedEffect
+
+        documentLoading = true
+        documentMarkdown = null
+        documentError = null
+        try {
+            documentMarkdown = withContext(Dispatchers.IO) {
+                fetchAboutDocument(document.second, document.first)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            documentError = error.message ?: "Could not load the document."
+        } finally {
+            documentLoading = false
         }
     }
 
@@ -184,6 +234,16 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
         if (activeSheet == AboutSheet.LOGS && displayedLogLines.isNotEmpty()) {
             logListState.scrollToItem(displayedLogLines.lastIndex)
         }
+    }
+
+    val sheetTitle = when (activeSheet) {
+        AboutSheet.LOGS -> "Network Logs"
+        AboutSheet.CHANGELOG -> "SciNET-Link Changelog"
+        AboutSheet.LICENSES -> "Legal documents"
+        AboutSheet.LICENSE -> "License"
+        AboutSheet.COPYRIGHT -> "Copyright"
+        AboutSheet.TRADEMARKS -> "Trademarks"
+        null -> ""
     }
 
     Dialog(
@@ -252,20 +312,16 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                 text = "SciNET-Link",
                                 color = AboutPrimaryText,
                                 fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Black
                             )
                             Text(
                                 text = "Beyond the noise of networks,\nconnection finds its own way.",
-                                color = AboutSecondaryText,
+                                color = Color.White,
                                 fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
                                 lineHeight = 18.sp,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(horizontal = 8.dp)
-                            )
-                            Text(
-                                text = "v$version",
-                                color = AboutSecondaryText,
-                                fontSize = 14.sp
                             )
                         }
 
@@ -344,33 +400,125 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                             ) {
                                 Column {
                                     AboutActionRow(
+                                        icon = Icons.Outlined.Code,
+                                        title = "GitHub",
+                                        description = "Browse the source code and repository",
+                                        onClick = { openAboutUrl(context, GITHUB_REPOSITORY_URL) }
+                                    )
+                                    AboutRowDivider()
+                                    AboutActionRow(
                                         icon = Icons.Outlined.BugReport,
                                         title = "Issues / Features",
+                                        description = "Report a bug or suggest an improvement",
                                         onClick = { openAboutUrl(context, ISSUES_URL) }
-                                    )
-                                    AboutRowDivider()
-                                    AboutActionRow(
-                                        icon = Icons.Outlined.Policy,
-                                        title = "License",
-                                        onClick = { openAboutUrl(context, LICENSE_URL) }
-                                    )
-                                    AboutRowDivider()
-                                    AboutActionRow(
-                                        icon = Icons.Outlined.ListAlt,
-                                        title = "Logs",
-                                        trailingIcon = Icons.Outlined.ChevronRight,
-                                        onClick = { activeSheet = AboutSheet.LOGS }
                                     )
                                     AboutRowDivider()
                                     AboutActionRow(
                                         icon = Icons.Outlined.History,
                                         title = "Changelog",
+                                        description = "Read release notes and recent changes",
                                         trailingIcon = Icons.Outlined.ChevronRight,
                                         onClick = { activeSheet = AboutSheet.CHANGELOG }
+                                    )
+                                    AboutRowDivider()
+                                    AboutActionRow(
+                                        icon = Icons.Outlined.Policy,
+                                        title = "License",
+                                        description = "View the license, copyright and trademark terms",
+                                        trailingIcon = Icons.Outlined.ChevronRight,
+                                        onClick = { activeSheet = AboutSheet.LICENSES }
                                     )
                                 }
                             }
                         }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "APPLICATION",
+                                color = AboutSecondaryText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.2.sp
+                            )
+
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, AboutBorder, panelShape),
+                                shape = panelShape,
+                                color = AboutPanel
+                            ) {
+                                Column {
+                                    AboutActionRow(
+                                        icon = Icons.Outlined.SystemUpdateAlt,
+                                        title = if (availableUpdate != null) "Download new version" else "App version",
+                                        description = when {
+                                            updateCheckLoading -> "Checking for updates…"
+                                            availableUpdate != null -> "Version ${availableUpdate!!.version} is available. Tap to download."
+                                            updateCheckMessage != null -> updateCheckMessage.orEmpty()
+                                            else -> "Installed v$version · Tap to check"
+                                        },
+                                        trailingIcon = Icons.Outlined.ChevronRight,
+                                        onClick = {
+                                            val update = availableUpdate
+                                            if (update != null) {
+                                                runCatching {
+                                                    AppUpdateManager.openDownloadInBrowser(context, update)
+                                                }.onFailure { error ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        error.message ?: "Could not open the APK download.",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                }
+                                            } else if (!updateCheckLoading) {
+                                                coroutineScope.launch {
+                                                    updateCheckLoading = true
+                                                    updateCheckMessage = null
+                                                    when (val result = withContext(Dispatchers.IO) {
+                                                        AppUpdateManager.checkForUpdateStatus(context)
+                                                    }) {
+                                                        is AppUpdateCheckResult.UpdateAvailable -> {
+                                                            availableUpdate = result.update
+                                                        }
+                                                        AppUpdateCheckResult.UpToDate -> {
+                                                            availableUpdate = null
+                                                            updateCheckMessage = "You're up to date · v$version"
+                                                        }
+                                                        is AppUpdateCheckResult.Failed -> {
+                                                            availableUpdate = null
+                                                            updateCheckMessage = result.message
+                                                        }
+                                                    }
+                                                    updateCheckLoading = false
+                                                }
+                                            }
+                                        }
+                                    )
+                                    AboutRowDivider()
+                                    AboutActionRow(
+                                        icon = Icons.Outlined.ListAlt,
+                                        title = "Logs",
+                                        description = "View live network diagnostics for this session",
+                                        trailingIcon = Icons.Outlined.ChevronRight,
+                                        onClick = { activeSheet = AboutSheet.LOGS }
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "© 2026 Adityasinh Sodha. All rights reserved.",
+                            color = AboutSecondaryText,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp)
+                        )
                     }
                 }
 
@@ -436,7 +584,7 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = if (activeSheet == AboutSheet.LOGS) "Network Logs" else "SciNET-Link Changelog",
+                                    text = sheetTitle,
                                     color = AboutPrimaryText,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -464,7 +612,16 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                             )
                                         }
                                     }
-                                    IconButton(onClick = { activeSheet = null }) {
+                                    IconButton(
+                                        onClick = {
+                                            activeSheet = when (activeSheet) {
+                                                AboutSheet.LICENSE,
+                                                AboutSheet.COPYRIGHT,
+                                                AboutSheet.TRADEMARKS -> AboutSheet.LICENSES
+                                                else -> null
+                                            }
+                                        }
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Close,
                                             contentDescription = "Close sheet",
@@ -481,14 +638,6 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                             .fillMaxWidth()
                                             .weight(1f)
                                     ) {
-                                        Text(
-                                            text = "LIVE · APP NETWORK DIAGNOSTICS",
-                                            color = AboutSecondaryText,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            letterSpacing = 1.1.sp,
-                                            modifier = Modifier.padding(bottom = 10.dp)
-                                        )
                                         LazyColumn(
                                             state = logListState,
                                             modifier = Modifier
@@ -512,7 +661,59 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                     }
                                 }
 
-                                changelogLoading -> {
+                                activeSheet == AboutSheet.LICENSES -> {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                            .verticalScroll(rememberScrollState())
+                                    ) {
+                                        Text(
+                                            text = "DOCUMENTS",
+                                            color = AboutSecondaryText,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 1.1.sp,
+                                            modifier = Modifier.padding(bottom = 10.dp)
+                                        )
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .border(1.dp, AboutBorder, RoundedCornerShape(16.dp)),
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = AboutBackground
+                                        ) {
+                                            Column {
+                                                AboutActionRow(
+                                                    icon = Icons.Outlined.Policy,
+                                                    title = "License",
+                                                    description = "GNU General Public License version 3.0",
+                                                    trailingIcon = Icons.Outlined.ChevronRight,
+                                                    onClick = { activeSheet = AboutSheet.LICENSE }
+                                                )
+                                                AboutRowDivider()
+                                                AboutActionRow(
+                                                    icon = Icons.Outlined.Copyright,
+                                                    title = "Copyright",
+                                                    description = "Ownership and third-party notices",
+                                                    trailingIcon = Icons.Outlined.ChevronRight,
+                                                    onClick = { activeSheet = AboutSheet.COPYRIGHT }
+                                                )
+                                                AboutRowDivider()
+                                                AboutActionRow(
+                                                    icon = Icons.Outlined.LocalOffer,
+                                                    title = "Trademarks",
+                                                    description = "Use of the SciNET-Link name and branding",
+                                                    trailingIcon = Icons.Outlined.ChevronRight,
+                                                    onClick = { activeSheet = AboutSheet.TRADEMARKS }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                (activeSheet == AboutSheet.CHANGELOG && changelogLoading) ||
+                                    (isLegalDocumentSheet(activeSheet) && documentLoading) -> {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -527,7 +728,8 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                     }
                                 }
 
-                                changelogError != null -> {
+                                (activeSheet == AboutSheet.CHANGELOG && changelogError != null) ||
+                                    (isLegalDocumentSheet(activeSheet) && documentError != null) -> {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -536,24 +738,50 @@ internal fun AboutScreen(onDismiss: () -> Unit) {
                                         verticalArrangement = Arrangement.Center
                                     ) {
                                         Text(
-                                            text = changelogError.orEmpty(),
+                                            text = if (isLegalDocumentSheet(activeSheet)) {
+                                                documentError.orEmpty()
+                                            } else {
+                                                changelogError.orEmpty()
+                                            },
                                             color = AboutSecondaryText,
                                             fontSize = 14.sp,
                                             textAlign = TextAlign.Center
                                         )
-                                        TextButton(onClick = { changelogReloadKey++ }) {
+                                        TextButton(
+                                            onClick = {
+                                                if (isLegalDocumentSheet(activeSheet)) {
+                                                    documentReloadKey++
+                                                } else {
+                                                    changelogReloadKey++
+                                                }
+                                            }
+                                        ) {
                                             Text("Retry")
                                         }
                                     }
                                 }
 
-                                changelogMarkdown != null -> {
+                                activeSheet == AboutSheet.CHANGELOG && changelogMarkdown != null -> {
                                     MarkdownPreview(
                                         markdown = changelogMarkdown.orEmpty(),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .weight(1f),
-                                        maxHeight = (sheetMaxHeight - 112.dp).coerceAtLeast(180.dp)
+                                        maxHeight = (sheetMaxHeight - 112.dp).coerceAtLeast(180.dp),
+                                        bodyTextColor = "#FFFFFF",
+                                        linkTextColor = "#58A6FF",
+                                        underlineLinks = true
+                                    )
+                                }
+
+                                isLegalDocumentSheet(activeSheet) && documentMarkdown != null -> {
+                                    MarkdownPreview(
+                                        markdown = documentMarkdown.orEmpty(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
+                                        maxHeight = (sheetMaxHeight - 112.dp).coerceAtLeast(180.dp),
+                                        bodyTextColor = "#FFFFFF"
                                     )
                                 }
                             }
@@ -581,6 +809,28 @@ private suspend fun fetchChangelogMarkdown(): String {
             ?: error("The changelog is empty.")
     }
 }
+
+private suspend fun fetchAboutDocument(url: String, title: String): String {
+    val request = Request.Builder()
+        .url(url)
+        .header("User-Agent", "SciNET-Link")
+        .header("Cache-Control", "no-cache")
+        .get()
+        .build()
+
+    return profileHttpClient.newCall(request).execute().use { response ->
+        check(response.isSuccessful) {
+            "GitHub could not load $title (HTTP ${response.code})."
+        }
+        response.body?.string()?.takeIf { it.isNotBlank() }
+            ?: error("$title is empty.")
+    }
+}
+
+private fun isLegalDocumentSheet(sheet: AboutSheet?): Boolean =
+    sheet == AboutSheet.LICENSE ||
+        sheet == AboutSheet.COPYRIGHT ||
+        sheet == AboutSheet.TRADEMARKS
 
 @Composable
 private fun DeveloperAvatar() {
@@ -638,6 +888,7 @@ private fun DeveloperAvatar() {
 private fun AboutActionRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
+    description: String,
     trailingIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Outlined.OpenInNew,
     onClick: () -> Unit
 ) {
@@ -645,7 +896,7 @@ private fun AboutActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 17.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -655,13 +906,23 @@ private fun AboutActionRow(
             tint = AboutSecondaryText,
             modifier = Modifier.size(22.dp)
         )
-        Text(
-            text = title,
-            color = AboutPrimaryText,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f)
-        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = title,
+                color = AboutPrimaryText,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = description,
+                color = AboutSecondaryText,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+        }
         Icon(
             imageVector = trailingIcon,
             contentDescription = null,
