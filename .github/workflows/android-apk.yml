@@ -1,7 +1,12 @@
 name: Android APK
 
-# Manual by design. File changes, pushes, and pull requests must not start builds.
+# Build automatically when code is pushed to the main or active development branches.
 on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'fix/**'
   workflow_dispatch:
 
 permissions:
